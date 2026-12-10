@@ -67,6 +67,8 @@ const editPauseDe = $<HTMLInputElement>("edit-pause-de");
 const editPauseAte = $<HTMLInputElement>("edit-pause-ate");
 const editTitle = $<HTMLSpanElement>("edit-title");
 const editQuedas = $<HTMLOListElement>("edit-quedas");
+const editDispTexto = $<HTMLSpanElement>("edit-disp-texto");
+const editDispFaixa = $<HTMLDivElement>("edit-disp-faixa");
 const barEl = document.querySelector<HTMLElement>(".bar")!;
 const notifyBtn = $<HTMLButtonElement>("notify-btn");
 const avisosForm = $<HTMLFormElement>("avisos-form");
@@ -170,15 +172,62 @@ editRetake.addEventListener("change", () => {
 type Queda = { inicio: number; fim: number | null; status: Status; detalhe: string | null };
 /** Quedas de cada conta nas últimas 24 h (para a dica do nome). */
 let quedas24 = new Map<string, number>();
+/** Fração do tempo no ar nas últimas 24 h (para a dica do nome). */
+let noAr24 = new Map<string, number>();
 let quedasTimer: number | undefined;
 
 function refreshQuedas() {
   clearTimeout(quedasTimer);
   quedasTimer = window.setTimeout(async () => {
-    const r = await call<Record<string, number>>("quedas_24h");
-    quedas24 = new Map(Object.entries(r ?? {}));
+    const [q, d] = await Promise.all([
+      call<Record<string, number>>("quedas_24h"),
+      call<Record<string, number>>("disponibilidade_24h"),
+    ]);
+    quedas24 = new Map(Object.entries(q ?? {}));
+    noAr24 = new Map(Object.entries(d ?? {}));
     render();
   }, 1000);
+}
+// A disponibilidade muda com o tempo, mesmo sem mudança de status.
+setInterval(refreshQuedas, 60_000);
+
+/** "99,3%": nunca arredonda para 100% se houve tempo fora. */
+function formatNoAr(fracao: number) {
+  if (fracao >= 1) return "100%";
+  const v = Math.min(99.9, Math.floor(fracao * 1000) / 10);
+  return `${v.toLocaleString("pt-BR", { maximumFractionDigits: 1 })}%`;
+}
+
+type Hora = { h: number; ligada: number; fora: number };
+type Disp = { horas: Hora[]; ligada_24h: number; fora_24h: number; ligada_7d: number; fora_7d: number };
+
+async function loadDisponibilidade(acc: Account) {
+  const d = await call<Disp>("disponibilidade", { id: acc.id });
+  if (!d || editing?.id !== acc.id) return;
+  const trecho = (ligada: number, fora: number, quando: string) =>
+    `${formatNoAr(1 - fora / ligada)} ${quando}` + (fora ? ` (fora ${formatDur(fora * 1000)})` : "");
+  editDispTexto.textContent =
+    d.ligada_7d === 0
+      ? "Ainda sem dados: mede enquanto a conta está aberta."
+      : [
+          d.ligada_24h ? trecho(d.ligada_24h, d.fora_24h, "nas últimas 24 h") : null,
+          d.ligada_7d > d.ligada_24h ? trecho(d.ligada_7d, d.fora_7d, "em 7 dias") : null,
+        ]
+          .filter(Boolean)
+          .join(" · ");
+  editDispFaixa.replaceChildren(
+    ...d.horas.map((x) => {
+      const cel = document.createElement("span");
+      const de = new Date(x.h * 3600_000).toLocaleTimeString("pt-BR", { hour: "2-digit", minute: "2-digit" });
+      const fracao = x.ligada ? x.fora / x.ligada : 0;
+      cel.className = !x.ligada ? "sem" : x.fora === 0 ? "ok" : fracao < 0.1 ? "pouco" : "muito";
+      cel.title = !x.ligada
+        ? `${de}: conta fechada`
+        : `${de}: aberta ${formatDur(x.ligada * 1000)}` + (x.fora ? `, fora ${formatDur(x.fora * 1000)}` : ", sem quedas");
+      return cel;
+    }),
+  );
+  syncBarHeight();
 }
 
 function formatDur(ms: number) {
@@ -248,7 +297,10 @@ function openEditor(acc: Account) {
   editPauseAte.value = ate ?? "07:00";
   editPauseTimes.hidden = !ate;
   editQuedas.replaceChildren();
+  editDispTexto.textContent = "";
+  editDispFaixa.replaceChildren();
   loadHistorico(acc);
+  loadDisponibilidade(acc);
   render();
   editName.focus();
   editName.select();
@@ -393,6 +445,7 @@ function render() {
           (acc.retake ? `\nSe for aberta em outro lugar, volta ${retakeLabel(acc.retake)}` : "") +
           (acc.reload_mem_mb ? `\nRecarrega se passar de ${formatMem(acc.reload_mem_mb * 1024 * 1024)}` : "") +
           (acc.pause_at ? `\nDorme das ${acc.pause_at.replace("-", " às ")}` : "") +
+          (noAr24.has(acc.id) ? `\nNo ar ${formatNoAr(noAr24.get(acc.id)!)} nas últimas 24 h` : "") +
           (quedas24.get(acc.id) ? `\n${quedas24.get(acc.id)} ${quedas24.get(acc.id) === 1 ? "queda" : "quedas"} nas últimas 24 h (veja no ⚙)` : "");
       name.addEventListener("click", () => {
         if (!suppressClick && !acc.paused) setFocus(focused === acc.id ? null : acc.id);
