@@ -86,6 +86,10 @@ impl Monitor {
                     }
                 }
                 "loading" => {} // carregando não muda o estado de queda
+                // Pausada pelo jogador: não é queda (e acordar começa do zero).
+                "paused" => {
+                    *h = Health::default();
+                }
                 _ => {
                     // Caiu de novo pouco depois de voltar: continua a mesma queda.
                     h.up_since = None;

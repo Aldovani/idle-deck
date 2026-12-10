@@ -58,6 +58,9 @@ html, body {
 }
 .chip.focused { border-color: var(--accent); }
 .chip { cursor: grab; touch-action: none; -webkit-user-select: none; user-select: none; }
+.chip.paused { opacity: 0.6; }
+.chip.paused .name { font-style: italic; }
+.dot.paused { background: transparent; box-shadow: inset 0 0 0 1.5px var(--muted); }
 .chip.dragging { opacity: 0.6; cursor: grabbing; border-color: var(--accent); }
 .actions select {
   font: inherit;

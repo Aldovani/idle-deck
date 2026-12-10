@@ -62,6 +62,9 @@ pub struct Account {
     /// Recarga programada a cada N horas (0 = desligada).
     #[serde(default)]
     pub reload_hours: u32,
+    /// Pausada: a página fica fechada (sem gastar memória nem CPU); o login continua salvo.
+    #[serde(default)]
+    pub paused: bool,
 }
 
 fn default_zoom() -> f64 {
@@ -396,7 +399,7 @@ fn relayout(app: &AppHandle) {
     let area_w = size.width.max(1.0);
     let area_h = (size.height - TOOLBAR_HEIGHT).max(1.0);
 
-    let focused = focused.filter(|f| accounts.iter().any(|a| &a.id == f));
+    let focused = focused.filter(|f| accounts.iter().any(|a| &a.id == f && !a.paused));
     if let Some(focused) = focused {
         for acc in &accounts {
             let Some(wv) = app.get_webview(&webview_label(&acc.id)) else { continue };
@@ -413,8 +416,10 @@ fn relayout(app: &AppHandle) {
     }
 
     let chosen = layout::Layout::parse(&state.settings.lock().unwrap().layout).unwrap_or(layout::Layout::Auto);
-    let cells = layout::cells(chosen, accounts.len(), area_w, area_h, GAP);
-    for (acc, cell) in accounts.iter().zip(cells) {
+    // Contas pausadas não têm página: ficam fora da grade.
+    let active: Vec<&Account> = accounts.iter().filter(|a| !a.paused).collect();
+    let cells = layout::cells(chosen, active.len(), area_w, area_h, GAP);
+    for (acc, cell) in active.into_iter().zip(cells) {
         let Some(wv) = app.get_webview(&webview_label(&acc.id)) else { continue };
         let _ = wv.set_position(LogicalPosition::new(cell.x, TOOLBAR_HEIGHT + cell.y));
         let _ = wv.set_size(LogicalSize::new(cell.w, cell.h));
@@ -454,6 +459,7 @@ async fn add_account(app: AppHandle, name: String, url: String) -> Result<Accoun
         muted: false,
         zoom: 1.0,
         reload_hours: 0,
+        paused: false,
     };
 
     let window = app.get_window("main").ok_or("janela principal não encontrada")?;
@@ -672,6 +678,58 @@ fn get_settings(state: State<'_, AppState>) -> Settings {
     state.settings.lock().unwrap().clone()
 }
 
+/// Pausa (fecha a página e libera a memória) ou acorda (abre de novo) uma conta.
+/// async: acordar cria o webview, o que não pode rodar na thread principal.
+#[tauri::command]
+async fn set_paused(app: AppHandle, id: String, paused: bool) -> Result<(), String> {
+    let state = app.state::<AppState>();
+    let acc = {
+        let mut accounts = state.accounts.lock().unwrap();
+        let acc = accounts
+            .iter_mut()
+            .find(|a| a.id == id)
+            .ok_or("conta não encontrada")?;
+        if acc.paused == paused {
+            return Ok(());
+        }
+        acc.paused = paused;
+        let acc = acc.clone();
+        state.save(&accounts)?;
+        acc
+    };
+    let label = webview_label(&id);
+    if paused {
+        #[cfg(any(target_os = "windows", target_os = "macos"))]
+        platform::detach(&id);
+        if let Some(wv) = app.get_webview(&label) {
+            let _ = wv.close();
+        }
+        app.state::<Monitor>().forget(&id);
+        app.state::<Jogo>().forget(&id);
+        app.state::<Scheduler>().forget(&id);
+        {
+            let mut focused = state.focused.lock().unwrap();
+            if focused.as_deref() == Some(id.as_str()) {
+                *focused = None;
+            }
+        }
+        emit_status(&app, &id, "paused", None);
+        let _ = app.emit_to("toolbar", "focus-changed", state.focused.lock().unwrap().clone());
+    } else {
+        // Pausou e acordou rápido: espera a página antiga terminar de fechar.
+        for _ in 0..50 {
+            if app.get_webview(&label).is_none() {
+                break;
+            }
+            std::thread::sleep(Duration::from_millis(100));
+        }
+        let window = app.get_window("main").ok_or("janela principal não encontrada")?;
+        spawn_account(&app, &window, &acc)?;
+    }
+    relayout(&app);
+    Ok(())
+}
+
 #[tauri::command]
 fn set_layout(app: AppHandle, layout: String) -> Result<(), String> {
     layout::Layout::parse(&layout).ok_or("layout desconhecido")?;
@@ -765,6 +823,7 @@ pub fn run() {
             get_settings,
             set_notifications,
             set_layout,
+            set_paused,
             reorder_accounts
         ])
         .setup(|app| {
@@ -831,7 +890,7 @@ pub fn run() {
             platform::reload_on_crash(&toolbar);
 
             let handle = app.handle().clone();
-            for acc in &accounts {
+            for acc in accounts.iter().filter(|a| !a.paused) {
                 if let Err(e) = spawn_account(&handle, &window, acc) {
                     eprintln!("[idle-deck] falha ao abrir conta {}: {e}", acc.name);
                 }
