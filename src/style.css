@@ -20,6 +20,7 @@ html, body {
   background: var(--bg);
   color: var(--text);
   font: 13px/1.4 system-ui, -apple-system, "Segoe UI", Ubuntu, sans-serif;
+  -webkit-user-select: none; /* WebKitGTK e Safari só respeitam com prefixo */
   user-select: none;
   overflow: hidden;
 }
@@ -56,6 +57,18 @@ html, body {
   border: 1px solid transparent;
 }
 .chip.focused { border-color: var(--accent); }
+.chip { cursor: grab; touch-action: none; -webkit-user-select: none; user-select: none; }
+.chip.dragging { opacity: 0.6; cursor: grabbing; border-color: var(--accent); }
+.actions select {
+  font: inherit;
+  color: var(--text);
+  background: var(--bg);
+  border: 1px solid #333846;
+  border-radius: 6px;
+  padding: 3px 6px;
+  cursor: pointer;
+}
+.actions select[hidden] { display: none; }
 .chip .name { max-width: 160px; overflow: hidden; text-overflow: ellipsis; cursor: pointer; }
 
 .dot { width: 8px; height: 8px; border-radius: 50%; background: var(--muted); flex: none; }

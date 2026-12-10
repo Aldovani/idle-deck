@@ -3,7 +3,7 @@
 Navegador multi-conta para jogos idle, para Linux, Windows e macOS (Tauri 2).
 
 - **Uma sessão por conta**: cada conta tem seus próprios cookies, localStorage e IndexedDB, então dá para logar em contas diferentes do mesmo jogo.
-- **Lado a lado**: todas as contas numa janela só, em grade automática. Clique no nome de uma conta para expandi-la (as outras continuam rodando).
+- **Lado a lado**: todas as contas numa janela só. A arrumação é escolhida na barra: automática, lado a lado, 1 a 4 colunas, ou **destaque** (a primeira conta grande e as outras empilhadas ao lado). **Arraste as contas** na barra para mudar a ordem. Clique no nome de uma conta para expandi-la (as outras continuam rodando).
 - **Roda minimizado**: um script injetado faz a página sempre se declarar visível e com foco, e mantém o `requestAnimationFrame` rodando.
 - **Zoom por conta**: botões − / + em cada conta (25% a 200%), salvo junto com a conta. Útil para caber jogos de tamanho fixo na grade.
 - **Notificações**: aviso do sistema quando uma conta fica mais de 2 minutos fora do ar, quando volta, e quando cai 3 vezes em 10 minutos. Liga/desliga pelo sino 🔔 na barra.
@@ -115,6 +115,7 @@ Remover uma conta pelo app apaga também a sessão dela.
 | `src-tauri/src/schedule.rs` | Recarga programada por conta |
 | `src-tauri/src/atalhos.rs`, `atalhos.js` | Atalhos de teclado, inclusive com o foco dentro do jogo (com testes) |
 | `src-tauri/src/atualizacao.rs` | Atualização automática pelos releases do GitHub |
+| `src-tauri/src/layout.rs` | Posição das contas em cada arrumação (com testes) |
 | `src-tauri/src/backup.rs` | Backup e restauração automática do `accounts.json` (com testes) |
 | `src-tauri/src/tray.rs` | Ícone na bandeja, menu e abrir com o sistema |
 | `src-tauri/src/links.rs` | Decide se uma nova janela abre no app ou no navegador padrão (com testes) |
