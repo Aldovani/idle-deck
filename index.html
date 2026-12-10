@@ -20,6 +20,27 @@
         <button type="button" id="add-cancel">Cancelar</button>
       </form>
 
+      <form class="add-form" id="edit-form" hidden>
+        <span class="form-title">Editar conta</span>
+        <input id="edit-name" placeholder="Nome" maxlength="40" required />
+        <label class="field">
+          Recarregar a cada
+          <select id="edit-reload">
+            <option value="0">desligado</option>
+            <option value="1">1 hora</option>
+            <option value="2">2 horas</option>
+            <option value="3">3 horas</option>
+            <option value="4">4 horas</option>
+            <option value="6">6 horas</option>
+            <option value="8">8 horas</option>
+            <option value="12">12 horas</option>
+            <option value="24">24 horas</option>
+          </select>
+        </label>
+        <button type="submit" class="primary">Salvar</button>
+        <button type="button" id="edit-cancel">Cancelar</button>
+      </form>
+
       <div class="actions">
         <button id="grid-btn" title="Voltar para a grade" hidden>▦ Grade</button>
         <button id="notify-btn" title="Notificações">🔔</button>
