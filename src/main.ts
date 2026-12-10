@@ -48,6 +48,8 @@ const editForm = $<HTMLFormElement>("edit-form");
 const editName = $<HTMLInputElement>("edit-name");
 const editReload = $<HTMLSelectElement>("edit-reload");
 const notifyBtn = $<HTMLButtonElement>("notify-btn");
+const muteAllBtn = $<HTMLButtonElement>("mute-all-btn");
+const reloadAllBtn = $<HTMLButtonElement>("reload-all-btn");
 const errorEl = $<HTMLParagraphElement>("error");
 const emptyEl = $<HTMLElement>("empty");
 
@@ -135,10 +137,14 @@ function render() {
   chipsEl.hidden = busy;
   addBtn.hidden = busy;
   gridBtn.hidden = busy || focused === null;
+  muteAllBtn.hidden = reloadAllBtn.hidden = busy || accounts.length < 2;
+  const allMuted = accounts.every((a) => a.muted);
+  muteAllBtn.textContent = allMuted ? "🔊" : "🔇";
+  muteAllBtn.title = allMuted ? "Ativar o som de todas" : "Silenciar todas";
   emptyEl.hidden = accounts.length > 0;
 
   chipsEl.replaceChildren(
-    ...accounts.map((acc) => {
+    ...accounts.map((acc, i) => {
       const st = statuses.get(acc.id);
       const chip = document.createElement("div");
       chip.className = "chip" + (focused === acc.id ? " focused" : "");
@@ -153,6 +159,7 @@ function render() {
       const hours = acc.reload_hours ?? 0;
       name.title =
         `${acc.url}\nClique para expandir` +
+        (i < 9 ? ` (Ctrl+${i + 1})` : "") +
         (hours ? `\nRecarrega a cada ${hours} ${hours === 1 ? "hora" : "horas"}` : "");
       name.addEventListener("click", () => setFocus(focused === acc.id ? null : acc.id));
 
@@ -165,7 +172,7 @@ function render() {
         }
       });
 
-      const reloadBtn = button("↻", "Recarregar", () => call("reload_account", { id: acc.id }));
+      const reloadBtn = button("↻", "Recarregar (F5 com o foco na conta)", () => call("reload_account", { id: acc.id }));
 
       const zoom = acc.zoom ?? 1;
       const zoomEl = document.createElement("span");
@@ -271,6 +278,51 @@ form.addEventListener("keydown", (e) => {
 });
 
 gridBtn.addEventListener("click", () => setFocus(null));
+
+muteAllBtn.addEventListener("click", async () => {
+  const muted = !accounts.every((a) => a.muted);
+  if ((await call("set_all_muted", { muted })) !== undefined) {
+    for (const a of accounts) a.muted = muted;
+    render();
+  }
+});
+
+reloadAllBtn.addEventListener("click", () => call("reload_all_accounts"));
+
+// Atalhos com o foco na barra (com o foco no jogo, quem cuida é o atalhos.js).
+function shortcutFor(e: KeyboardEvent): string | null {
+  if (e.isComposing) return null;
+  const mod = e.ctrlKey || e.metaKey;
+  // F5 e F11 sozinhos (Alt é ignorado: alguns teclados virtuais mandam junto).
+  if (!mod && !e.shiftKey) {
+    if (e.key === "F11") return "tela-cheia";
+    if (e.key === "F5") return "recarregar";
+    return null;
+  }
+  if (!mod || e.altKey) return null;
+  if (e.code === "KeyR") return e.shiftKey ? "recarregar-todas" : "recarregar";
+  if (e.shiftKey) return null;
+  const digit = /^Digit([0-9])$/.exec(e.code);
+  if (!digit) return null;
+  return digit[1] === "0" ? "grade" : "conta-" + digit[1];
+}
+
+window.addEventListener(
+  "keydown",
+  (e) => {
+    const action = shortcutFor(e);
+    if (!action) return;
+    e.preventDefault();
+    if (!e.repeat) call("shortcut", { action });
+  },
+  true,
+);
+
+// Foco mudado por atalho apertado dentro de uma conta.
+listen<string | null>("focus-changed", ({ payload }) => {
+  focused = payload;
+  render();
+});
 
 editForm.addEventListener("submit", async (e) => {
   e.preventDefault();
