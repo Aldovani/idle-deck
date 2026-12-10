@@ -220,3 +220,5 @@ button.danger { color: var(--bad); }
 }
 .chip .usage[hidden] { display: none; }
 .chip .usage.busy { color: var(--warn); }
+.empty .importar { color: var(--muted); }
+.empty .importar button { color: var(--accent); padding: 0; text-decoration: underline; background: none; }

@@ -11,6 +11,7 @@ Navegador multi-conta para jogos idle, para Linux, Windows e macOS (Tauri 2).
 - **Recarga por memória** (Linux): no ⚙ da conta, recarregar quando a página passar de 500 MB a 4 GB. Reinicia o processo da página (uma recarga simples não devolve a memória), só depois de 15 s acima do limite e no máximo uma vez a cada 10 min.
 - **Zoom por conta**: botões − / + em cada conta (25% a 200%), salvo junto com a conta. Útil para caber jogos de tamanho fixo na grade.
 - **Histórico de quedas**: cada conta guarda quando caiu, por quê e quanto tempo ficou fora (últimas 100). A lista aparece no ⚙ da conta, e a dica do nome mostra quantas quedas houve nas últimas 24 h.
+- **Exportar e importar contas**: no menu da bandeja (e na tela inicial, sem contas), para levar a lista para outro PC. Vão nome, URL e as opções de cada conta. O login não vai junto: no outro PC é preciso entrar de novo. Importar o mesmo arquivo de novo não duplica contas.
 - **Notificações**: aviso do sistema quando uma conta fica mais de 2 minutos fora do ar, quando volta, e quando cai 3 vezes em 10 minutos. Clicar no aviso abre a janela com aquela conta expandida. Liga/desliga pelo sino 🔔 na barra.
 - **Recarga programada**: cada conta pode recarregar sozinha a cada 1–24 horas (botão ⚙ da conta), para o jogo não ficar lento depois de muitas horas aberto. O ⚙ abre um painel com as opções da conta (nome, recargas, retomada, pausa programada).
 - **Bandeja do sistema**: fechar a janela deixa o app rodando na bandeja (as contas continuam ativas). Menu: mostrar, recarregar todas as contas, abrir com o sistema, sair.
@@ -130,6 +131,7 @@ Remover uma conta pelo app apaga também a sessão dela.
 | `src-tauri/src/memoria.rs` | Recarga quando a conta passa do limite de memória (com testes) |
 | `src-tauri/src/uso.rs` | Memória e CPU de cada conta no Linux, pelos processos do WebKit (com testes) |
 | `src-tauri/src/backup.rs` | Backup e restauração automática do `accounts.json` (com testes) |
+| `src-tauri/src/transferir.rs` | Exportar e importar a lista de contas (com testes) |
 | `src-tauri/src/tray.rs` | Ícone na bandeja, menu e abrir com o sistema |
 | `src-tauri/src/links.rs` | Decide se uma nova janela abre no app ou no navegador padrão (com testes) |
 | `src-tauri/src/keepalive.js` | Injetado em cada página para o jogo não pausar em segundo plano |
