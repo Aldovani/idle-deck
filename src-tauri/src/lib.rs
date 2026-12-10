@@ -9,6 +9,7 @@ use std::{
 use serde::{Deserialize, Serialize};
 use tauri_plugin_opener::OpenerExt;
 
+use backup::{Backups, Origem};
 use jogo::Jogo;
 use monitor::Monitor;
 use schedule::Scheduler;
@@ -19,6 +20,7 @@ use tauri::{
     WindowEvent,
 };
 
+mod backup;
 mod jogo;
 mod links;
 mod monitor;
@@ -105,6 +107,7 @@ pub(crate) struct AppState {
     /// Conta expandida ocupando a área toda (as outras continuam rodando).
     focused: Mutex<Option<String>>,
     store_file: PathBuf,
+    backups: Backups,
     /// Sessões por conta (Linux). No Windows e no macOS as sessões são perfis do navegador.
     #[cfg_attr(not(target_os = "linux"), allow(dead_code))]
     sessions_dir: PathBuf,
@@ -112,6 +115,7 @@ pub(crate) struct AppState {
 
 impl AppState {
     fn save(&self, accounts: &[Account]) -> Result<(), String> {
+        self.backups.before_write(&self.store_file, false);
         let json = serde_json::to_string_pretty(accounts).map_err(|e| e.to_string())?;
         let tmp = self.store_file.with_extension("json.tmp");
         fs::write(&tmp, json).map_err(|e| e.to_string())?;
@@ -152,6 +156,43 @@ pub(crate) fn account_url(app: &AppHandle, id: &str) -> Option<String> {
         .iter()
         .find(|a| a.id == id)
         .map(|a| a.url.clone())
+}
+
+/// Avisa (e salva) quando a lista de contas veio de um backup ao abrir.
+fn report_load(app: &AppHandle, origem: &Origem, accounts: &[Account]) {
+    let n = accounts.len();
+    let contas = if n == 1 { "1 conta".to_string() } else { format!("{n} contas") };
+    match origem {
+        // Garante pelo menos uma cópia, mesmo de quem nunca muda as contas.
+        Origem::Arquivo => {
+            let state = app.state::<AppState>();
+            state.backups.before_write(&state.store_file, false);
+        }
+        Origem::Nova => {}
+        Origem::Restaurada { de, corrompido } => {
+            let state = app.state::<AppState>();
+            if let Err(e) = state.save(accounts) {
+                eprintln!("[idle-deck] não consegui salvar a lista restaurada: {e}");
+            }
+            let motivo = if corrompido.is_some() { "estava corrompida" } else { "não foi encontrada" };
+            monitor::notify(
+                app,
+                "Lista de contas restaurada",
+                &format!(
+                    "A lista de contas {motivo}. Restaurei o backup de {} ({contas}).",
+                    backup::ago(*de)
+                ),
+            );
+        }
+        Origem::Corrompida(path) => monitor::notify(
+            app,
+            "Lista de contas corrompida",
+            &format!(
+                "Não havia backup para restaurar. O arquivo antigo foi guardado em {}.",
+                path.display()
+            ),
+        ),
+    }
 }
 
 /// Último status de cada conta, para a barra mostrar mesmo quando carrega depois
@@ -422,6 +463,8 @@ fn remove_account(app: AppHandle, id: String) -> Result<(), String> {
     let state = app.state::<AppState>();
     {
         let mut accounts = state.accounts.lock().unwrap();
+        // Remover é a mudança mais destrutiva: sempre guarda a lista de antes.
+        state.backups.before_write(&state.store_file, true);
         accounts.retain(|a| a.id != id);
         state.save(&accounts)?;
     }
@@ -656,10 +699,8 @@ pub fn run() {
                 .ok()
                 .and_then(|s| serde_json::from_str(&s).ok())
                 .unwrap_or_default();
-            let accounts: Vec<Account> = fs::read_to_string(&store_file)
-                .ok()
-                .and_then(|s| serde_json::from_str(&s).ok())
-                .unwrap_or_default();
+            let backups = Backups::new(data_dir.join("backups"));
+            let (accounts, origem): (Vec<Account>, Origem) = backups.load(&store_file);
 
             #[cfg(target_os = "macos")]
             mac::prevent_app_nap();
@@ -677,8 +718,10 @@ pub fn run() {
                 settings_file,
                 focused: Mutex::new(None),
                 store_file,
+                backups,
                 sessions_dir,
             });
+            report_load(app.handle(), &origem, &accounts);
 
             let window = WindowBuilder::new(app, "main")
                 .title("Idle Deck")
