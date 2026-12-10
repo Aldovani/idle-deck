@@ -52,6 +52,7 @@ pub fn setup(app: &AppHandle) -> tauri::Result<()> {
         app.autolaunch().is_enabled().unwrap_or(false),
         None::<&str>,
     )?;
+    let updates = MenuItem::with_id(app, "updates", "Procurar atualizações", true, None::<&str>)?;
     let quit = MenuItem::with_id(app, "quit", "Sair do Idle Deck", true, None::<&str>)?;
     let menu = Menu::with_items(
         app,
@@ -60,6 +61,7 @@ pub fn setup(app: &AppHandle) -> tauri::Result<()> {
             &PredefinedMenuItem::separator(app)?,
             &reload_all,
             &autostart,
+            &updates,
             &PredefinedMenuItem::separator(app)?,
             &quit,
         ],
@@ -84,6 +86,10 @@ pub fn setup(app: &AppHandle) -> tauri::Result<()> {
                     eprintln!("[idle-deck] falha ao configurar abrir com o sistema: {e}");
                     let _ = autostart.set_checked(!want);
                 }
+            }
+            "updates" => {
+                let app = app.clone();
+                tauri::async_runtime::spawn(async move { crate::atualizacao::check(&app, true).await });
             }
             "quit" => app.exit(0),
             _ => {}

@@ -21,6 +21,7 @@ use tauri::{
 };
 
 mod atalhos;
+mod atualizacao;
 mod backup;
 mod jogo;
 mod links;
@@ -712,6 +713,7 @@ pub fn run() {
         ))
         .plugin(tauri_plugin_opener::init())
         .plugin(tauri_plugin_notification::init())
+        .plugin(tauri_plugin_updater::Builder::new().build())
         .invoke_handler(tauri::generate_handler![
             list_accounts,
             list_statuses,
@@ -721,6 +723,8 @@ pub fn run() {
             reload_all_accounts,
             set_all_muted,
             shortcut,
+            atualizacao::get_update,
+            atualizacao::install_update,
             set_muted,
             set_focus_account,
             set_zoom,
@@ -751,6 +755,8 @@ pub fn run() {
             app.manage(Scheduler::default());
             schedule::start(app.handle().clone());
             monitor::start(app.handle().clone());
+            app.manage(atualizacao::Atualizacao::default());
+            atualizacao::start(app.handle().clone());
             app.manage(Jogo::default());
             jogo::start(app.handle().clone());
             app.manage(AppState {

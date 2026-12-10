@@ -22,6 +22,7 @@ Navegador multi-conta para jogos idle, para Linux, Windows e macOS (Tauri 2).
   | Ctrl+Shift+R | recarrega todas |
   | F11 | tela cheia |
 
+- **Atualização automática**: o app procura versão nova ao abrir e a cada 6 h. Quando acha, avisa e mostra o botão **⬆** na barra; só instala quando você clica (o app reinicia). Também dá para procurar pelo menu da bandeja. No Linux, instalar o `.deb` pede a senha de administrador.
 - **Backup da lista de contas**: cópias automáticas do `accounts.json` (uma por hora quando algo muda, e sempre antes de remover uma conta; ficam as 20 últimas). Se o arquivo sumir ou corromper, o app restaura sozinho a cópia mais recente e avisa.
 - **Links externos no navegador padrão**: links que abririam uma nova janela para outro site (wiki, Discord, YouTube) abrem no navegador do sistema. Links do próprio jogo e páginas de login (Google, Discord, Steam, OAuth em geral) continuam dentro do app, para o login cair na conta certa.
 - **Volta sozinho**:
@@ -50,7 +51,19 @@ ou rode `xattr -cr "/Applications/Idle Deck.app"`.
 ## Instaladores
 
 O workflow `.github/workflows/build.yml` gera os instaladores do Windows (`.exe`/`.msi`), do macOS (`.dmg` universal) e do Linux (`.deb`/`.AppImage`).
-Ele roda **somente no push para a branch `main`**: o desenvolvimento acontece na `develop`, e o merge na `main` gera os instaladores. Os arquivos ficam nos artefatos da execução.
+Ele roda **somente no push para a branch `main`**: o desenvolvimento acontece na `develop`, e o merge na `main` gera os instaladores.
+
+Os instaladores saem num **release** do GitHub (`v<versão>`), junto com o `latest.json` que o app usa para se atualizar. O release só é publicado depois que as 3 plataformas compilam.
+
+**Antes de levar para a `main`, suba a versão** em `src-tauri/tauri.conf.json` (e em `package.json`/`Cargo.toml`). Sem isso, o app instalado não vê a versão nova.
+
+### Chave de assinatura das atualizações
+
+O app só instala atualizações assinadas pela chave do projeto:
+- **privada**: `~/.tauri/idle-deck.key`, também guardada no secret `TAURI_SIGNING_PRIVATE_KEY` do GitHub;
+- **pública**: fica no `tauri.conf.json`.
+
+> **Guarde uma cópia da chave privada** fora deste computador, por exemplo num gerenciador de senhas. Se ela se perder, as versões já instaladas não aceitam mais nenhuma atualização, e cada pessoa terá que reinstalar o app manualmente.
 
 ## Requisitos para compilar no Linux (Ubuntu/Debian)
 
@@ -67,6 +80,12 @@ npm install
 ```bash
 npm run tauri dev      # desenvolvimento
 npm run tauri build    # gera .deb e AppImage em src-tauri/target/release/bundle/
+```
+
+O `tauri build` assina os arquivos de atualização, então precisa da chave:
+
+```bash
+export TAURI_SIGNING_PRIVATE_KEY="$(cat ~/.tauri/idle-deck.key)" TAURI_SIGNING_PRIVATE_KEY_PASSWORD=""
 ```
 
 ## Onde ficam os dados
@@ -95,6 +114,7 @@ Remover uma conta pelo app apaga também a sessão dela.
 | `src-tauri/src/jogo.rs`, `jogos.js` | Estado dentro do jogo em sites conhecidos (pokeidle.io): sem conexão, conta tomada, login (com testes) |
 | `src-tauri/src/schedule.rs` | Recarga programada por conta |
 | `src-tauri/src/atalhos.rs`, `atalhos.js` | Atalhos de teclado, inclusive com o foco dentro do jogo (com testes) |
+| `src-tauri/src/atualizacao.rs` | Atualização automática pelos releases do GitHub |
 | `src-tauri/src/backup.rs` | Backup e restauração automática do `accounts.json` (com testes) |
 | `src-tauri/src/tray.rs` | Ícone na bandeja, menu e abrir com o sistema |
 | `src-tauri/src/links.rs` | Decide se uma nova janela abre no app ou no navegador padrão (com testes) |
