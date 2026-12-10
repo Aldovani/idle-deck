@@ -43,6 +43,18 @@
     "macOS": {
       "minimumSystemVersion": "14.0",
       "signingIdentity": "-"
+    },
+    "createUpdaterArtifacts": true
+  },
+  "plugins": {
+    "updater": {
+      "pubkey": "dW50cnVzdGVkIGNvbW1lbnQ6IG1pbmlzaWduIHB1YmxpYyBrZXk6IDgyRTE1MENGMERGMUFEMDAKUldRQXJmRU56MURoZ3BxUW42NEViQStOSWJqeW5OdXh1N3JNU2FRNmJydEZUdTF4alhkRmpFS20K",
+      "endpoints": [
+        "https://github.com/Aldovani/idle-deck/releases/latest/download/latest.json"
+      ],
+      "windows": {
+        "installMode": "passive"
+      }
     }
   }
 }

@@ -50,6 +50,7 @@ const editReload = $<HTMLSelectElement>("edit-reload");
 const notifyBtn = $<HTMLButtonElement>("notify-btn");
 const muteAllBtn = $<HTMLButtonElement>("mute-all-btn");
 const reloadAllBtn = $<HTMLButtonElement>("reload-all-btn");
+const updateBtn = $<HTMLButtonElement>("update-btn");
 const errorEl = $<HTMLParagraphElement>("error");
 const emptyEl = $<HTMLElement>("empty");
 
@@ -63,11 +64,13 @@ let settings: Settings = { notifications: true };
 let editing: Account | null = null;
 
 function showError(msg: string) {
-  errorEl.textContent = msg;
+  errorEl.textContent = "⚠ " + msg;
+  errorEl.title = msg + "\n(clique para fechar)";
   errorEl.hidden = false;
   clearTimeout(errorTimer);
   errorTimer = window.setTimeout(() => (errorEl.hidden = true), 5000);
 }
+errorEl.addEventListener("click", () => (errorEl.hidden = true));
 
 async function call<T>(cmd: string, args?: Record<string, unknown>): Promise<T | undefined> {
   try {
@@ -317,6 +320,65 @@ window.addEventListener(
   },
   true,
 );
+
+// ------------------------------------------------------------ atualização
+
+type UpdateInfo = { version: string; notes: string | null };
+let update: UpdateInfo | null = null;
+let updateState: "idle" | "confirm" | "installing" = "idle";
+let updatePercent: number | null = null;
+
+function renderUpdate() {
+  updateBtn.hidden = update === null;
+  if (!update) return;
+  updateBtn.disabled = updateState === "installing";
+  if (updateState === "installing") {
+    updateBtn.textContent = updatePercent === null ? "⬇ Baixando…" : `⬇ ${updatePercent}%`;
+    updateBtn.title = `Baixando a versão ${update.version}`;
+  } else if (updateState === "confirm") {
+    updateBtn.textContent = "Reiniciar e atualizar?";
+    updateBtn.title = "Clique de novo: o app baixa a versão nova e reinicia (as contas recarregam)";
+  } else {
+    updateBtn.textContent = `⬆ ${update.version}`;
+    updateBtn.title =
+      `Atualizar para a versão ${update.version} (o app reinicia)` + (update.notes ? `\n\n${update.notes}` : "");
+  }
+}
+
+updateBtn.addEventListener("click", async () => {
+  if (updateState === "idle") {
+    updateState = "confirm";
+    renderUpdate();
+    setTimeout(() => {
+      if (updateState === "confirm") {
+        updateState = "idle";
+        renderUpdate();
+      }
+    }, 4000);
+    return;
+  }
+  if (updateState !== "confirm") return;
+  updateState = "installing";
+  updatePercent = null;
+  renderUpdate();
+  // Se der certo o app reinicia e esta página some; se voltar, falhou.
+  await call("install_update");
+  updateState = "idle";
+  renderUpdate();
+});
+
+listen<UpdateInfo | null>("update-available", ({ payload }) => {
+  update = payload;
+  renderUpdate();
+});
+listen<{ percent: number | null }>("update-progress", ({ payload }) => {
+  updatePercent = payload.percent;
+  renderUpdate();
+});
+call<UpdateInfo | null>("get_update").then((info) => {
+  update = info ?? null;
+  renderUpdate();
+});
 
 // Foco mudado por atalho apertado dentro de uma conta.
 listen<string | null>("focus-changed", ({ payload }) => {

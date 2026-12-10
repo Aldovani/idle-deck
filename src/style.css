@@ -77,6 +77,8 @@ button {
 button:hover { background: var(--chip-hover); }
 button.primary { background: var(--accent); color: #fff; padding: 6px 12px; }
 button.primary:hover { filter: brightness(1.1); }
+button.update { color: var(--ok); border: 1px solid color-mix(in srgb, var(--ok) 50%, transparent); padding: 4px 10px; }
+button.update:disabled { opacity: 0.8; cursor: progress; }
 button.danger { color: var(--bad); }
 .chip button { padding: 2px 6px; color: var(--muted); }
 .chip button:hover { color: var(--text); }
@@ -99,16 +101,28 @@ button.danger { color: var(--bad); }
 #add-name { width: 170px; }
 #add-url { flex: 1; min-width: 160px; }
 
+/* Por cima da própria barra: com contas abertas, a barra só tem 52px de altura
+   e qualquer coisa abaixo dela fica escondida atrás das contas. */
 .error {
   position: fixed;
-  top: 52px;
+  top: 0;
   left: 0;
   right: 0;
+  height: 52px;
+  z-index: 10;
+  display: flex;
+  align-items: center;
+  gap: 8px;
   margin: 0;
-  padding: 6px 12px;
+  padding: 0 16px;
   background: var(--bad);
   color: #fff;
+  cursor: pointer;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
 }
+.error[hidden] { display: none; }
 
 .empty { max-width: 560px; margin: 12vh auto 0; padding: 0 16px; color: var(--muted); }
 .empty h1 { color: var(--text); font-size: 22px; }
