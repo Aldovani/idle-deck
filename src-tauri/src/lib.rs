@@ -753,6 +753,31 @@ fn update_account(app: AppHandle, id: String, edit: Edicao) -> Result<Account, S
     Ok(updated)
 }
 
+/// Sai da conta: apaga cookies, armazenamento (localStorage, IndexedDB) e cache
+/// só desta conta e abre o jogo de novo, para entrar com outro usuário.
+#[tauri::command]
+fn sair_da_conta(app: AppHandle, id: String) -> Result<(), String> {
+    let url = normalize_url(&account_url(&app, &id).ok_or("conta não encontrada")?)?;
+    let wv = app
+        .get_webview(&webview_label(&id))
+        .ok_or("A conta está pausada: acorde-a antes de sair dela")?;
+    emit_status(&app, &id, "loading", Some("apagando o login e os dados da conta".into()));
+    // Fora da thread principal: tem esperas.
+    std::thread::spawn(move || {
+        // Primeiro sai do jogo, para ele não salvar tudo de novo no meio da limpeza.
+        let _ = wv.navigate("about:blank".parse().expect("url fixa"));
+        std::thread::sleep(Duration::from_millis(800));
+        if let Err(e) = wv.clear_all_browsing_data() {
+            eprintln!("[idle-deck] não consegui apagar os dados da conta {id}: {e}");
+        }
+        // A limpeza termina sozinha, sem avisar: dá um tempo antes de abrir o jogo.
+        std::thread::sleep(Duration::from_secs(2));
+        let _ = wv.navigate(url);
+        app.state::<Scheduler>().touch(&id);
+    });
+    Ok(())
+}
+
 /// Abre o seletor de arquivo para exportar as contas.
 #[tauri::command]
 fn exportar_contas(app: AppHandle) {
@@ -979,6 +1004,7 @@ pub fn run() {
             disponibilidade_24h,
             importar_contas,
             exportar_contas,
+            sair_da_conta,
             set_avisos,
             testar_celular,
             set_layout,
