@@ -28,6 +28,7 @@ mod layout;
 mod links;
 mod memoria;
 mod monitor;
+mod pausa;
 mod retomar;
 mod schedule;
 mod tray;
@@ -75,6 +76,12 @@ pub struct Account {
     /// Recarregar quando a página passar de tantos MB (0 = sem limite; ver `memoria.rs`).
     #[serde(default)]
     pub reload_mem_mb: u32,
+    /// Pausa programada: "" ou "23:00-07:00" (ver `pausa.rs`).
+    #[serde(default)]
+    pub pause_at: String,
+    /// Pausada pela pausa programada (acorda sozinha no fim do horário).
+    #[serde(default)]
+    pub auto_paused: bool,
 }
 
 /// O que o formulário de edição da conta muda.
@@ -85,6 +92,7 @@ struct Edicao {
     reload_hours: u32,
     retake: String,
     reload_mem_mb: u32,
+    pause_at: String,
 }
 
 fn default_zoom() -> f64 {
@@ -137,6 +145,8 @@ pub struct StatusEvent {
 pub(crate) struct AppState {
     pub(crate) accounts: Mutex<Vec<Account>>,
     pub(crate) settings: Mutex<Settings>,
+    /// Altura da barra: cresce enquanto o painel de edição está aberto.
+    bar_h: Mutex<f64>,
     settings_file: PathBuf,
     /// Conta expandida ocupando a área toda (as outras continuam rodando).
     focused: Mutex<Option<String>>,
@@ -409,22 +419,24 @@ fn relayout(app: &AppHandle) {
     let state = app.state::<AppState>();
     let accounts = state.accounts.lock().unwrap().clone();
     let focused = state.focused.lock().unwrap().clone();
+    // Com o painel de edição aberto a barra cresce (sem passar da janela).
+    let bar = state.bar_h.lock().unwrap().min(size.height - 40.0).max(TOOLBAR_HEIGHT);
 
     // Sem contas, a barra ocupa a janela inteira para mostrar o estado vazio.
     if let Some(toolbar) = app.get_webview("toolbar") {
-        let h = if accounts.is_empty() { size.height } else { TOOLBAR_HEIGHT };
+        let h = if accounts.is_empty() { size.height } else { bar };
         let _ = toolbar.set_position(LogicalPosition::new(0.0, 0.0));
         let _ = toolbar.set_size(LogicalSize::new(size.width, h));
     }
     let area_w = size.width.max(1.0);
-    let area_h = (size.height - TOOLBAR_HEIGHT).max(1.0);
+    let area_h = (size.height - bar).max(1.0);
 
     let focused = focused.filter(|f| accounts.iter().any(|a| &a.id == f && !a.paused));
     if let Some(focused) = focused {
         for acc in &accounts {
             let Some(wv) = app.get_webview(&webview_label(&acc.id)) else { continue };
             if acc.id == focused {
-                let _ = wv.set_position(LogicalPosition::new(0.0, TOOLBAR_HEIGHT));
+                let _ = wv.set_position(LogicalPosition::new(0.0, bar));
                 let _ = wv.set_size(LogicalSize::new(area_w, area_h));
             } else {
                 // Encolhida para 1px, mas mapeada: continua rodando normalmente.
@@ -441,7 +453,7 @@ fn relayout(app: &AppHandle) {
     let cells = layout::cells(chosen, active.len(), area_w, area_h, GAP);
     for (acc, cell) in active.into_iter().zip(cells) {
         let Some(wv) = app.get_webview(&webview_label(&acc.id)) else { continue };
-        let _ = wv.set_position(LogicalPosition::new(cell.x, TOOLBAR_HEIGHT + cell.y));
+        let _ = wv.set_position(LogicalPosition::new(cell.x, bar + cell.y));
         let _ = wv.set_size(LogicalSize::new(cell.w, cell.h));
     }
 }
@@ -482,6 +494,8 @@ async fn add_account(app: AppHandle, name: String, url: String) -> Result<Accoun
         paused: false,
         retake: String::new(),
         reload_mem_mb: 0,
+        pause_at: String::new(),
+        auto_paused: false,
     };
 
     let window = app.get_window("main").ok_or("janela principal não encontrada")?;
@@ -662,7 +676,7 @@ fn hide_to_tray(app: &AppHandle) {
 /// Edita nome, recargas e retomada de uma conta.
 #[tauri::command]
 fn update_account(app: AppHandle, id: String, edit: Edicao) -> Result<Account, String> {
-    let Edicao { name, reload_hours, retake, reload_mem_mb } = edit;
+    let Edicao { name, reload_hours, retake, reload_mem_mb, pause_at } = edit;
     let name = name.trim();
     if name.is_empty() {
         return Err("Informe um nome para a conta".into());
@@ -673,6 +687,7 @@ fn update_account(app: AppHandle, id: String, edit: Edicao) -> Result<Account, S
     if !memoria::LIMITES_MB.contains(&reload_mem_mb) {
         return Err("Limite de memória inválido".into());
     }
+    let pause_at = pausa::texto(pausa::parse(&pause_at).ok_or("Horário de pausa inválido")?);
     let retake = retomar::texto(retomar::parse(&retake).ok_or("Horário para retomar inválido")?);
     let state = app.state::<AppState>();
     let updated = {
@@ -686,6 +701,7 @@ fn update_account(app: AppHandle, id: String, edit: Edicao) -> Result<Account, S
         acc.reload_hours = reload_hours;
         acc.retake = retake;
         acc.reload_mem_mb = reload_mem_mb;
+        acc.pause_at = pause_at;
         let updated = acc.clone();
         state.save(&accounts)?;
         if schedule_changed {
@@ -695,6 +711,14 @@ fn update_account(app: AppHandle, id: String, edit: Edicao) -> Result<Account, S
         updated
     };
     Ok(updated)
+}
+
+/// Altura da barra: a do painel de edição enquanto ele está aberto, ou `None`
+/// para voltar à normal.
+#[tauri::command]
+fn set_toolbar_height(app: AppHandle, height: Option<f64>) {
+    *app.state::<AppState>().bar_h.lock().unwrap() = height.unwrap_or(TOOLBAR_HEIGHT).clamp(TOOLBAR_HEIGHT, 600.0);
+    relayout(&app);
 }
 
 /// Se este sistema mede memória/CPU por conta (e aceita o limite de memória).
@@ -712,6 +736,14 @@ fn get_settings(state: State<'_, AppState>) -> Settings {
 /// async: acordar cria o webview, o que não pode rodar na thread principal.
 #[tauri::command]
 async fn set_paused(app: AppHandle, id: String, paused: bool) -> Result<(), String> {
+    pausar(&app, &id, paused, false)
+}
+
+/// Pausa ou acorda uma conta. `auto`: pela pausa programada (só ela acorda o que
+/// pausou sozinha). Não pode rodar na thread principal (acordar cria o webview).
+pub(crate) fn pausar(app: &AppHandle, id: &str, paused: bool, auto: bool) -> Result<(), String> {
+    let app = app.clone();
+    let id = id.to_string();
     let state = app.state::<AppState>();
     let acc = {
         let mut accounts = state.accounts.lock().unwrap();
@@ -720,13 +752,20 @@ async fn set_paused(app: AppHandle, id: String, paused: bool) -> Result<(), Stri
             .find(|a| a.id == id)
             .ok_or("conta não encontrada")?;
         if acc.paused == paused {
+            // Pausada na mão o que o horário pausou: agora o horário não acorda mais.
+            if !auto && acc.auto_paused {
+                acc.auto_paused = false;
+                state.save(&accounts)?;
+            }
             return Ok(());
         }
         acc.paused = paused;
+        acc.auto_paused = paused && auto;
         let acc = acc.clone();
         state.save(&accounts)?;
         acc
     };
+    let _ = app.emit_to("toolbar", "accounts-changed", ());
     let label = webview_label(&id);
     if paused {
         #[cfg(any(target_os = "windows", target_os = "macos"))]
@@ -852,6 +891,7 @@ pub fn run() {
             update_account,
             get_settings,
             uso_suportado,
+            set_toolbar_height,
             set_notifications,
             set_layout,
             set_paused,
@@ -877,6 +917,7 @@ pub fn run() {
 
             app.manage(LastStatus::default());
             app.manage(memoria::Memoria::default());
+            app.manage(pausa::Pausa::default());
             monitor::on_click(app.handle());
             app.manage(Monitor::default());
             app.manage(Scheduler::default());
@@ -893,11 +934,13 @@ pub fn run() {
                 settings: Mutex::new(settings),
                 settings_file,
                 focused: Mutex::new(None),
+                bar_h: Mutex::new(TOOLBAR_HEIGHT),
                 store_file,
                 backups,
                 sessions_dir,
             });
             report_load(app.handle(), &origem, &accounts);
+            pausa::start(app.handle().clone());
 
             let window = WindowBuilder::new(app, "main")
                 .title("Idle Deck")

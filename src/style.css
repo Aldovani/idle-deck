@@ -110,7 +110,9 @@ button.danger { color: var(--bad); }
 .add-form { flex: 1; display: flex; gap: 6px; }
 .add-form[hidden] { display: none; }
 .add-form input,
-.add-form select {
+.add-form select,
+.edit-panel input,
+.edit-panel select {
   font: inherit;
   color: var(--text);
   background: var(--bg);
@@ -119,7 +121,9 @@ button.danger { color: var(--bad); }
   padding: 6px 8px;
   outline: none;
 }
-.add-form input:focus { border-color: var(--accent); }
+.add-form input:focus,
+.edit-panel input:focus,
+.edit-panel select:focus { border-color: var(--accent); }
 #add-name { width: 170px; }
 #add-url { flex: 1; min-width: 160px; }
 
@@ -161,15 +165,32 @@ button.danger { color: var(--bad); }
 #notify-btn.off { opacity: 0.55; }
 
 .form-title { align-self: center; color: var(--muted); white-space: nowrap; }
-.field { display: flex; align-items: center; gap: 6px; color: var(--muted); white-space: nowrap; }
-.field[hidden] { display: none; }
-#edit-name { width: 200px; min-width: 90px; flex-shrink: 1; }
-#edit-form { min-width: 0; overflow-x: auto; scrollbar-width: thin; }
-#edit-form > * { flex-shrink: 0; }
-#edit-form > #edit-name { flex-shrink: 1; }
-@media (max-width: 1100px) {
-  .form-title { display: none; }
+
+/* Painel de edição da conta, logo abaixo da barra. */
+.edit-panel {
+  background: var(--panel);
+  border-bottom: 1px solid #000;
+  padding: 12px 14px 14px;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
 }
+.edit-panel[hidden] { display: none; }
+.campos {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(230px, 1fr));
+  gap: 10px 16px;
+}
+.campo { display: flex; flex-direction: column; gap: 4px; min-width: 0; }
+.campo[hidden] { display: none; }
+.campo .rotulo { color: var(--muted); font-size: 12px; }
+.linha { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
+.pause-times { display: inline-flex; align-items: center; gap: 6px; }
+.pause-times[hidden] { display: none; }
+.edit-panel input[type="time"] { color-scheme: dark; }
+.edit-actions { display: flex; gap: 6px; }
+#edit-title { flex: 1; color: var(--text); font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+#edit-title[hidden] { display: none; }
 .chip .timer { color: var(--muted); font-size: 11px; margin-left: 2px; }
 .chip .usage {
   color: var(--muted);
@@ -183,4 +204,3 @@ button.danger { color: var(--bad); }
 }
 .chip .usage[hidden] { display: none; }
 .chip .usage.busy { color: var(--warn); }
-#edit-retake-at { color-scheme: dark; }

@@ -13,6 +13,8 @@ type Account = {
   retake: string;
   /** Recarregar acima de tantos MB (0 = sem limite). */
   reload_mem_mb: number;
+  /** Pausa programada: "" ou "23:00-07:00". */
+  pause_at: string;
 };
 type Settings = { notifications: boolean; layout: string };
 
@@ -59,6 +61,12 @@ const editReload = $<HTMLSelectElement>("edit-reload");
 const editRetake = $<HTMLSelectElement>("edit-retake");
 const editRetakeAt = $<HTMLInputElement>("edit-retake-at");
 const editMem = $<HTMLSelectElement>("edit-mem");
+const editPause = $<HTMLSelectElement>("edit-pause");
+const editPauseTimes = $<HTMLSpanElement>("edit-pause-times");
+const editPauseDe = $<HTMLInputElement>("edit-pause-de");
+const editPauseAte = $<HTMLInputElement>("edit-pause-ate");
+const editTitle = $<HTMLSpanElement>("edit-title");
+const barEl = document.querySelector<HTMLElement>(".bar")!;
 const notifyBtn = $<HTMLButtonElement>("notify-btn");
 const muteAllBtn = $<HTMLButtonElement>("mute-all-btn");
 const reloadAllBtn = $<HTMLButtonElement>("reload-all-btn");
@@ -139,6 +147,11 @@ function retakeLabel(retake: string) {
   return `após ${h} ${h === 1 ? "hora" : "horas"}`;
 }
 
+editPause.addEventListener("change", () => {
+  editPauseTimes.hidden = editPause.value !== "on";
+  if (!editPauseTimes.hidden) editPauseDe.focus();
+});
+
 editRetake.addEventListener("change", () => {
   editRetakeAt.hidden = editRetake.value !== "at";
   if (!editRetakeAt.hidden) editRetakeAt.focus();
@@ -155,10 +168,27 @@ function openEditor(acc: Account) {
   editRetakeAt.value = at ? retake : "07:00";
   editRetakeAt.hidden = !at;
   editMem.value = String(acc.reload_mem_mb ?? 0);
+  const [de, ate] = (acc.pause_at ?? "").split("-");
+  editPause.value = ate ? "on" : "";
+  editPauseDe.value = de && ate ? de : "23:00";
+  editPauseAte.value = ate ?? "07:00";
+  editPauseTimes.hidden = !ate;
   render();
   editName.focus();
   editName.select();
 }
+
+/** Com o painel de edição aberto, a barra cresce até caber o painel. */
+let barHeight: number | null = null;
+function syncBarHeight() {
+  const h = editing ? barEl.offsetHeight + editForm.offsetHeight : null;
+  if (h === barHeight) return;
+  barHeight = h;
+  call("set_toolbar_height", { height: h });
+}
+
+// A grade do painel muda de linhas com a largura da janela.
+window.addEventListener("resize", syncBarHeight);
 
 function closeEditor() {
   editing = null;
@@ -239,6 +269,9 @@ function render() {
   // Durante o arraste o DOM dos chips não pode ser refeito; endDrag renderiza.
   if (drag?.moved) return;
   editForm.hidden = editing === null;
+  editTitle.hidden = editing === null;
+  if (editing) editTitle.textContent = `Editar “${editing.name}”`;
+  syncBarHeight();
   const busy = !form.hidden || editing !== null;
   chipsEl.hidden = busy;
   addBtn.hidden = busy;
@@ -278,7 +311,8 @@ function render() {
           (i < 9 ? ` (Ctrl+${i + 1})` : "") +
           (hours ? `\nRecarrega a cada ${hours} ${hours === 1 ? "hora" : "horas"}` : "") +
           (acc.retake ? `\nSe for aberta em outro lugar, volta ${retakeLabel(acc.retake)}` : "") +
-          (acc.reload_mem_mb ? `\nRecarrega se passar de ${formatMem(acc.reload_mem_mb * 1024 * 1024)}` : "");
+          (acc.reload_mem_mb ? `\nRecarrega se passar de ${formatMem(acc.reload_mem_mb * 1024 * 1024)}` : "") +
+          (acc.pause_at ? `\nDorme das ${acc.pause_at.replace("-", " às ")}` : "");
       name.addEventListener("click", () => {
         if (!suppressClick && !acc.paused) setFocus(focused === acc.id ? null : acc.id);
       });
@@ -332,7 +366,7 @@ function render() {
         removing ? "danger" : "",
       );
 
-      const settingsBtn = button("⚙", "Editar conta (nome e recarga programada)", () => openEditor(acc));
+      const settingsBtn = button("⚙", "Editar conta (nome, recargas, pausa programada…)", () => openEditor(acc));
       const pauseBtn = button(
         acc.paused ? "▶" : "⏸",
         acc.paused
@@ -572,6 +606,7 @@ editForm.addEventListener("submit", async (e) => {
       reloadHours: Number(editReload.value),
       retake: editRetake.value === "at" ? editRetakeAt.value : editRetake.value,
       reloadMemMb: Number(editMem.value),
+      pauseAt: editPause.value === "on" ? `${editPauseDe.value}-${editPauseAte.value}` : "",
     },
   });
   if (!updated) return;
@@ -584,6 +619,9 @@ $<HTMLButtonElement>("edit-cancel").addEventListener("click", closeEditor);
 editForm.addEventListener("keydown", (e) => {
   if (e.key === "Escape") closeEditor();
 });
+
+// A pausa programada pausou ou acordou uma conta.
+listen("accounts-changed", () => refresh());
 
 listen<StatusEvent>("account-status", ({ payload }) => {
   statuses.set(payload.id, payload);
