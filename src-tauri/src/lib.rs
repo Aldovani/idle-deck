@@ -29,6 +29,8 @@ mod links;
 mod monitor;
 mod schedule;
 mod tray;
+#[cfg(target_os = "linux")]
+mod uso;
 
 #[cfg(target_os = "linux")]
 mod linux;
@@ -853,6 +855,8 @@ pub fn run() {
             atualizacao::start(app.handle().clone());
             app.manage(Jogo::default());
             jogo::start(app.handle().clone());
+            #[cfg(target_os = "linux")]
+            uso::start(app.handle().clone(), sessions_dir.clone());
             app.manage(AppState {
                 accounts: Mutex::new(accounts.clone()),
                 settings: Mutex::new(settings),

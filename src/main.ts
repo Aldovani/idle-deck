@@ -26,6 +26,8 @@ type Status =
   | "login"
   | "paused";
 type StatusEvent = { id: string; status: Status; detail: string | null };
+/** Memória (bytes) e CPU (% de um núcleo) de uma conta; só vem no Linux. */
+type Usage = { id: string; mem: number; cpu: number | null };
 
 const STATUS_LABEL: Record<Status, string> = {
   loading: "Carregando",
@@ -60,6 +62,7 @@ const emptyEl = $<HTMLElement>("empty");
 
 let accounts: Account[] = [];
 const statuses = new Map<string, StatusEvent>();
+const usage = new Map<string, Usage>();
 let focused: string | null = null;
 let confirmingRemove: string | null = null;
 let errorTimer: number | undefined;
@@ -310,6 +313,11 @@ function render() {
       );
 
       chip.append(dot, name);
+      if (!acc.paused) {
+        const use = document.createElement("span");
+        use.className = "usage";
+        chip.append(use);
+      }
       if (hours && !acc.paused) {
         const timer = document.createElement("span");
         timer.className = "timer";
@@ -322,6 +330,37 @@ function render() {
       return chip;
     }),
   );
+  renderUsage();
+}
+
+function formatMem(bytes: number) {
+  const mb = bytes / 1024 / 1024;
+  if (mb < 1000) return `${Math.round(mb)} MB`;
+  return `${(mb / 1024).toLocaleString("pt-BR", { maximumFractionDigits: 1 })} GB`;
+}
+
+const formatCpu = (cpu: number) => `${cpu < 10 ? cpu.toLocaleString("pt-BR", { maximumFractionDigits: 1 }) : Math.round(cpu)}%`;
+
+/** Atualiza só o texto do uso, sem refazer os chips (não fecha dicas abertas). */
+function renderUsage() {
+  const all = [...usage.values()].filter((u) => accounts.some((a) => a.id === u.id && !a.paused));
+  const total =
+    all.length > 1
+      ? `\nTodas as contas: ${formatMem(all.reduce((s, u) => s + u.mem, 0))}` +
+        (all.every((u) => u.cpu !== null) ? `, ${formatCpu(all.reduce((s, u) => s + u.cpu!, 0))} de CPU` : "")
+      : "";
+  for (const el of chipsEl.querySelectorAll<HTMLElement>(".usage")) {
+    const u = usage.get(el.closest<HTMLElement>(".chip")!.dataset.id!);
+    el.hidden = !u;
+    if (!u) continue;
+    el.textContent = formatMem(u.mem) + (u.cpu === null ? "" : ` · ${formatCpu(u.cpu)}`);
+    el.classList.toggle("busy", (u.cpu ?? 0) >= 50);
+    el.title =
+      `Memória: ${formatMem(u.mem)}` +
+      (u.cpu === null ? "" : `\nCPU: ${formatCpu(u.cpu)} de um núcleo`) +
+      total +
+      "\n(atualiza a cada 5 segundos)";
+  }
 }
 
 notifyBtn.addEventListener("click", async () => {
@@ -508,6 +547,12 @@ editForm.addEventListener("keydown", (e) => {
 listen<StatusEvent>("account-status", ({ payload }) => {
   statuses.set(payload.id, payload);
   render();
+});
+
+listen<Usage[]>("account-usage", ({ payload }) => {
+  usage.clear();
+  for (const u of payload) usage.set(u.id, u);
+  renderUsage();
 });
 
 // Status emitidos antes de a barra carregar (os que chegaram depois já valem).
