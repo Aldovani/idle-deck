@@ -7,8 +7,8 @@ Navegador multi-conta para jogos idle, para Linux, Windows e macOS (Tauri 2).
 - **Roda minimizado**: um script injetado faz a página sempre se declarar visível e com foco, e mantém o `requestAnimationFrame` rodando.
 - **Pausar contas**: o botão ⏸ fecha a página da conta e libera a memória e a CPU que ela usava; o login continua salvo. O ▶ abre de novo. Contas pausadas continuam pausadas ao reabrir o app.
 - **Pausa programada**: no ⚙ da conta, "dormir das 23:00 às 07:00" (pode virar a meia-noite). A conta pausa no começo do horário e acorda sozinha no fim. Acordar na mão vale até o próximo horário, e a conta que você pausou na mão não é acordada pelo horário.
-- **Memória e CPU por conta** (Linux): cada conta mostra quanto gasta (ex.: `320 MB · 4%`), atualizado a cada 5 s; a dica traz o total de todas. CPU acima de 50% de um núcleo fica em amarelo.
-- **Recarga por memória** (Linux): no ⚙ da conta, recarregar quando a página passar de 500 MB a 4 GB. Reinicia o processo da página (uma recarga simples não devolve a memória), só depois de 15 s acima do limite e no máximo uma vez a cada 10 min.
+- **Memória e CPU por conta**: cada conta mostra quanto gasta (ex.: `320 MB · 4%`), atualizado a cada 5 s; a dica traz o total de todas. CPU acima de 50% de um núcleo fica em amarelo.
+- **Recarga por memória**: no ⚙ da conta, recarregar quando a página passar de 500 MB a 4 GB. No Linux reinicia o processo da página (lá uma recarga simples não devolve a memória); no Windows e no macOS recarrega. Só depois de 15 s acima do limite e no máximo uma vez a cada 10 min.
 - **Zoom por conta**: botões − / + em cada conta (25% a 200%), salvo junto com a conta. Útil para caber jogos de tamanho fixo na grade.
 - **Histórico de quedas**: cada conta guarda quando caiu, por quê e quanto tempo ficou fora (últimas 100). A lista aparece no ⚙ da conta, e a dica do nome mostra quantas quedas houve nas últimas 24 h.
 - **Exportar e importar contas**: no menu da bandeja (e na tela inicial, sem contas), para levar a lista para outro PC. Vão nome, URL e as opções de cada conta. O login não vai junto: no outro PC é preciso entrar de novo. Importar o mesmo arquivo de novo não duplica contas.
@@ -51,7 +51,7 @@ Navegador multi-conta para jogos idle, para Linux, Windows e macOS (Tauri 2).
 | Página travada (~60s) | reinicia o processo da página | recria a view da conta | recria a view da conta |
 | Navegador interno fechou | n/a | reinicia o app | n/a |
 | Silenciar | API do WebKitGTK | API do WebView2 | API privada do WebKit (`_setPageMuted:`) |
-| Memória e CPU por conta | lido do `/proc` | ainda não | ainda não |
+| Memória e CPU por conta | lido do `/proc` (página + rede) | processo da página no WebView2 (precisa de Runtime recente) | processo da página (API privada do WebKit) |
 
 No macOS o app não é assinado por um desenvolvedor Apple. Na primeira vez, abra com **botão direito > Abrir**,
 ou rode `xattr -cr "/Applications/Idle Deck.app"`.
@@ -129,6 +129,7 @@ Remover uma conta pelo app apaga também a sessão dela.
 | `src-tauri/src/atualizacao.rs` | Atualização automática pelos releases do GitHub |
 | `src-tauri/src/layout.rs` | Posição das contas em cada arrumação (com testes) |
 | `src-tauri/src/memoria.rs` | Recarga quando a conta passa do limite de memória (com testes) |
+| `src-tauri/src/uso_nativo.rs` | Memória e CPU de cada conta no Windows e no macOS |
 | `src-tauri/src/uso.rs` | Memória e CPU de cada conta no Linux, pelos processos do WebKit (com testes) |
 | `src-tauri/src/backup.rs` | Backup e restauração automática do `accounts.json` (com testes) |
 | `src-tauri/src/transferir.rs` | Exportar e importar a lista de contas (com testes) |

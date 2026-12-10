@@ -226,3 +226,74 @@ pub fn attach_watchdog(app: AppHandle, webview: &Webview, id: String, muted: boo
         }
     });
 }
+
+// ------------------------------------------------------------ memória e CPU
+
+/// Processo de conteúdo da página de cada conta. `_webProcessIdentifier` é API
+/// privada do WebKit (como o mudo); se um dia sumir, a conta só não mostra número.
+pub fn pids_das_contas(app: &AppHandle, ids: &[String]) -> HashMap<String, Vec<u32>> {
+    let (tx, rx) = std::sync::mpsc::channel::<(String, Option<u32>)>();
+    let mut pedidos = 0;
+    for id in ids {
+        let Some(wv) = app.get_webview(&webview_label(id)) else { continue };
+        let (tx, id) = (tx.clone(), id.clone());
+        let pedido = wv.with_webview(move |pw| {
+            let view = unsafe { wk(&pw) };
+            let sel = sel!(_webProcessIdentifier);
+            let pid = if view.respondsToSelector(sel) {
+                let pid: i32 = unsafe { msg_send![view, _webProcessIdentifier] };
+                (pid > 0).then_some(pid as u32)
+            } else {
+                None
+            };
+            let _ = tx.send((id, pid));
+        });
+        if pedido.is_ok() {
+            pedidos += 1;
+        }
+    }
+    drop(tx);
+    let mut contas = HashMap::new();
+    for _ in 0..pedidos {
+        // A thread principal responde rápido; se estiver ocupada, fica para a próxima.
+        let Ok((id, pid)) = rx.recv_timeout(Duration::from_secs(2)) else { break };
+        if let Some(pid) = pid {
+            contas.insert(id, vec![pid]);
+        }
+    }
+    contas
+}
+
+/// Converte o tempo de CPU do `proc_pid_rusage` (em ticks do relógio mach: no
+/// Apple Silicon 1 tick ≈ 41,7 ns, no Intel 1 ns) para nanossegundos.
+/// (O `libc` marca as funções mach como obsoletas em favor do crate `mach2`;
+/// continuam funcionando e evitam uma dependência só para isto.)
+#[allow(deprecated)]
+fn ticks_para_ns(ticks: u64) -> u64 {
+    static BASE: OnceLock<(u64, u64)> = OnceLock::new();
+    let (numer, denom) = *BASE.get_or_init(|| {
+        let mut info = libc::mach_timebase_info { numer: 0, denom: 0 };
+        // SAFETY: só preenche a estrutura.
+        let ok = unsafe { libc::mach_timebase_info(&mut info) } == 0;
+        if ok && info.numer > 0 && info.denom > 0 {
+            (info.numer as u64, info.denom as u64)
+        } else {
+            (1, 1)
+        }
+    });
+    (ticks as u128 * numer as u128 / denom as u128) as u64
+}
+
+/// Memória (a "pegada" física, a mesma do Monitor de Atividade) e tempo de CPU.
+pub fn medir(pid: u32) -> Option<(u64, u64)> {
+    // SAFETY: estrutura de dados simples, preenchida pelo kernel.
+    let mut info: libc::rusage_info_v2 = unsafe { std::mem::zeroed() };
+    let r = unsafe {
+        libc::proc_pid_rusage(
+            pid as i32,
+            libc::RUSAGE_INFO_V2,
+            &mut info as *mut libc::rusage_info_v2 as *mut libc::rusage_info_t,
+        )
+    };
+    (r == 0).then(|| (info.ri_phys_footprint, ticks_para_ns(info.ri_user_time + info.ri_system_time)))
+}
