@@ -8,6 +8,7 @@ type Account = {
   muted: boolean;
   zoom: number;
   reload_hours: number;
+  paused: boolean;
 };
 type Settings = { notifications: boolean; layout: string };
 
@@ -22,7 +23,8 @@ type Status =
   | "waiting"
   | "taken"
   | "blocked"
-  | "login";
+  | "login"
+  | "paused";
 type StatusEvent = { id: string; status: Status; detail: string | null };
 
 const STATUS_LABEL: Record<Status, string> = {
@@ -35,6 +37,7 @@ const STATUS_LABEL: Record<Status, string> = {
   taken: "Aberta em outro lugar",
   blocked: "Parada por um aviso do jogo",
   login: "Precisa entrar na conta",
+  paused: "Pausada (página fechada, sem gastar memória)",
 };
 
 const $ = <T extends HTMLElement>(id: string) => document.getElementById(id) as T;
@@ -213,25 +216,31 @@ function render() {
     ...accounts.map((acc, i) => {
       const st = statuses.get(acc.id);
       const chip = document.createElement("div");
-      chip.className = "chip" + (focused === acc.id ? " focused" : "");
+      chip.className = "chip" + (focused === acc.id ? " focused" : "") + (acc.paused ? " paused" : "");
       chip.dataset.id = acc.id;
       chip.title = "Arraste para mudar a ordem";
       chip.addEventListener("pointerdown", (e) => startDrag(e, chip, acc.id));
 
       const dot = document.createElement("span");
-      dot.className = "dot " + (st?.status ?? "");
-      dot.title = st ? STATUS_LABEL[st.status] + (st.detail ? `: ${st.detail}` : "") : "Iniciando";
+      if (acc.paused) {
+        dot.className = "dot paused";
+        dot.title = STATUS_LABEL.paused;
+      } else {
+        dot.className = "dot " + (st?.status ?? "");
+        dot.title = st ? STATUS_LABEL[st.status] + (st.detail ? `: ${st.detail}` : "") : "Iniciando";
+      }
 
       const name = document.createElement("span");
       name.className = "name";
       name.textContent = acc.name;
       const hours = acc.reload_hours ?? 0;
-      name.title =
-        `${acc.url}\nClique para expandir` +
-        (i < 9 ? ` (Ctrl+${i + 1})` : "") +
-        (hours ? `\nRecarrega a cada ${hours} ${hours === 1 ? "hora" : "horas"}` : "");
+      name.title = acc.paused
+        ? `${acc.url}\nPausada: clique em ▶ para acordar`
+        : `${acc.url}\nClique para expandir` +
+          (i < 9 ? ` (Ctrl+${i + 1})` : "") +
+          (hours ? `\nRecarrega a cada ${hours} ${hours === 1 ? "hora" : "horas"}` : "");
       name.addEventListener("click", () => {
-        if (!suppressClick) setFocus(focused === acc.id ? null : acc.id);
+        if (!suppressClick && !acc.paused) setFocus(focused === acc.id ? null : acc.id);
       });
 
       const muteBtn = button(acc.muted ? "🔇" : "🔊", acc.muted ? "Ativar som" : "Silenciar", async () => {
@@ -284,16 +293,32 @@ function render() {
       );
 
       const settingsBtn = button("⚙", "Editar conta (nome e recarga programada)", () => openEditor(acc));
+      const pauseBtn = button(
+        acc.paused ? "▶" : "⏸",
+        acc.paused
+          ? "Acordar a conta (abre a página de novo, já logada)"
+          : "Pausar a conta (fecha a página e libera a memória; o login continua salvo)",
+        async () => {
+          const paused = !acc.paused;
+          pauseBtn.disabled = true;
+          if ((await call("set_paused", { id: acc.id, paused })) !== undefined) {
+            acc.paused = paused;
+            if (paused && focused === acc.id) focused = null;
+          }
+          render();
+        },
+      );
 
       chip.append(dot, name);
-      if (hours) {
+      if (hours && !acc.paused) {
         const timer = document.createElement("span");
         timer.className = "timer";
         timer.textContent = `⏱${hours}h`;
         timer.title = `Recarrega a cada ${hours} ${hours === 1 ? "hora" : "horas"}`;
         chip.append(timer);
       }
-      chip.append(zoomEl, muteBtn, reloadBtn, settingsBtn, removeBtn);
+      if (acc.paused) chip.append(pauseBtn, settingsBtn, removeBtn);
+      else chip.append(zoomEl, muteBtn, reloadBtn, pauseBtn, settingsBtn, removeBtn);
       return chip;
     }),
   );

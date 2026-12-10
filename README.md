@@ -5,6 +5,7 @@ Navegador multi-conta para jogos idle, para Linux, Windows e macOS (Tauri 2).
 - **Uma sessão por conta**: cada conta tem seus próprios cookies, localStorage e IndexedDB, então dá para logar em contas diferentes do mesmo jogo.
 - **Lado a lado**: todas as contas numa janela só. A arrumação é escolhida na barra: automática, lado a lado, 1 a 4 colunas, ou **destaque** (a primeira conta grande e as outras empilhadas ao lado). **Arraste as contas** na barra para mudar a ordem. Clique no nome de uma conta para expandi-la (as outras continuam rodando).
 - **Roda minimizado**: um script injetado faz a página sempre se declarar visível e com foco, e mantém o `requestAnimationFrame` rodando.
+- **Pausar contas**: o botão ⏸ fecha a página da conta e libera a memória e a CPU que ela usava; o login continua salvo. O ▶ abre de novo. Contas pausadas continuam pausadas ao reabrir o app.
 - **Zoom por conta**: botões − / + em cada conta (25% a 200%), salvo junto com a conta. Útil para caber jogos de tamanho fixo na grade.
 - **Notificações**: aviso do sistema quando uma conta fica mais de 2 minutos fora do ar, quando volta, e quando cai 3 vezes em 10 minutos. Liga/desliga pelo sino 🔔 na barra.
 - **Recarga programada**: cada conta pode recarregar sozinha a cada 1–24 horas (botão ⚙ da conta), para o jogo não ficar lento depois de muitas horas aberto. O ⚙ também renomeia a conta.
