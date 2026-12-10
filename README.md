@@ -3,7 +3,7 @@
 Navegador multi-conta para jogos idle, para Linux, Windows e macOS (Tauri 2).
 
 - **Uma sessão por conta**: cada conta tem seus próprios cookies, localStorage e IndexedDB, então dá para logar em contas diferentes do mesmo jogo.
-- **Lado a lado**: todas as contas numa janela só. A arrumação é escolhida na barra: automática, lado a lado, 1 a 4 colunas, ou **destaque** (a primeira conta grande e as outras empilhadas ao lado). **Arraste as contas** na barra para mudar a ordem. Clique no nome de uma conta para expandi-la (as outras continuam rodando).
+- **Lado a lado**: todas as contas numa janela só. A arrumação é escolhida na barra de baixo: automática, lado a lado, 1 a 4 colunas, ou **destaque** (a primeira conta grande e as outras empilhadas ao lado). Cada conta tem um cartão na barra lateral, com status, uso de memória/CPU e os botões dela; **arraste os cartões** para mudar a ordem. Clique no nome de uma conta para expandi-la (as outras continuam rodando).
 - **Roda minimizado**: um script injetado faz a página sempre se declarar visível e com foco, e mantém o `requestAnimationFrame` rodando.
 - **Sair da conta**: no ⚙ da conta, "Sair da conta…" (com confirmação) apaga o login, os cookies e os dados salvos do site só daquela conta e abre o jogo de novo, para entrar com outro usuário sem remover e recriar a conta. Atenção: jogos que salvam o progresso só no navegador perdem esse progresso.
 - **Pausar contas**: o botão ⏸ fecha a página da conta e libera a memória e a CPU que ela usava; o login continua salvo. O ▶ abre de novo. Contas pausadas continuam pausadas ao reabrir o app.
@@ -15,15 +15,15 @@ Navegador multi-conta para jogos idle, para Linux, Windows e macOS (Tauri 2).
 - **Histórico de quedas**: cada conta guarda quando caiu, por quê e quanto tempo ficou fora (últimas 100). A lista aparece no ⚙ da conta, e a dica do nome mostra quantas quedas houve nas últimas 24 h.
 - **Disponibilidade**: o ⚙ da conta mostra quanto ela ficou no ar (ex.: `99,3% nas últimas 24 h · 98% em 7 dias`) e uma faixa com as últimas 24 horas, uma célula por hora: verde sem quedas, amarelo com pouco tempo fora, vermelho com muito, cinza com a conta fechada. Só conta o tempo com a conta aberta. A dica do nome também mostra a porcentagem.
 - **Exportar e importar contas**: no menu da bandeja (e na tela inicial, sem contas), para levar a lista para outro PC. Vão nome, URL e as opções de cada conta. O login não vai junto: no outro PC é preciso entrar de novo. Importar o mesmo arquivo de novo não duplica contas.
-- **Notificações**: aviso do sistema quando uma conta fica mais de 2 minutos fora do ar, quando volta, e quando cai 3 vezes em 10 minutos. Clicar no aviso abre a janela com aquela conta expandida. O sino 🔔 na barra abre as opções de avisos.
+- **Notificações**: aviso do sistema quando uma conta fica mais de 2 minutos fora do ar, quando volta, e quando cai 3 vezes em 10 minutos. Clicar no aviso abre a janela com aquela conta expandida. O sino 🔔 na barra de baixo abre as opções de avisos.
 - **Avisos no celular**: no 🔔, cole um link do **ntfy**, **Discord** (webhook do canal), **Telegram** (bot) ou Slack, e os mesmos avisos chegam no celular, mesmo com as notificações do computador desligadas. O botão **Testar** manda uma mensagem na hora; o painel explica como pegar cada link.
 - **Resumo diário no celular**: no 🔔, escolha um horário e todo dia chega uma mensagem com como cada conta passou as últimas 24 h (ex.: `🟡 Conta 2: 99,3% no ar, 3 quedas (a maior: 7 min, sem conexão)`) e como está agora. Manda uma vez por dia; se o app estava fechado no horário, manda ao abrir. "Mandar um agora" mostra como fica.
-- **Recarga programada**: cada conta pode recarregar sozinha a cada 1–24 horas (botão ⚙ da conta), para o jogo não ficar lento depois de muitas horas aberto. O ⚙ abre um painel com as opções da conta (nome, recargas, retomada, pausa programada).
+- **Recarga programada**: cada conta pode recarregar sozinha a cada 1–24 horas (botão ⚙ da conta), para o jogo não ficar lento depois de muitas horas aberto. O ⚙ abre um painel à direita com as opções da conta (nome, recargas, retomada, pausa programada).
 - **Bandeja do sistema**: fechar a janela deixa o app rodando na bandeja (as contas continuam ativas). O menu lista cada conta com o status (🟢 no ar, 🟡 tentando voltar sozinha, 🔴 precisa de você, ⏸ pausada), e clicar numa conta abre a janela com ela expandida. Também tem: mostrar, recarregar todas as contas, abrir com o sistema, exportar/importar, sair. A dica do ícone resume quantas contas estão no ar (onde o sistema mostra dicas na bandeja).
 - **Abrir com o sistema**: opção no menu da bandeja. Ao iniciar com o sistema, o app vai direto para a bandeja.
 - **Uma instância só**: abrir o app de novo só mostra a janela que já está rodando.
-- **Botões para todas as contas** na barra: silenciar/ativar o som de todas e recarregar todas.
-- **Atalhos de teclado** (funcionam com o foco na barra ou dentro do jogo; no macOS, Cmd no lugar de Ctrl):
+- **Botões para todas as contas** na barra de baixo: silenciar/ativar o som de todas e recarregar todas, ao lado do total de memória e CPU.
+- **Atalhos de teclado** (funcionam com o foco na interface ou dentro do jogo; no macOS, Cmd no lugar de Ctrl):
 
   | Atalho | Ação |
   |---|---|
@@ -33,7 +33,7 @@ Navegador multi-conta para jogos idle, para Linux, Windows e macOS (Tauri 2).
   | Ctrl+Shift+R | recarrega todas |
   | F11 | tela cheia |
 
-- **Atualização automática**: o app procura versão nova ao abrir e a cada 6 h. Quando acha, avisa e mostra o botão **⬆** na barra; só instala quando você clica (o app reinicia). Também dá para procurar pelo menu da bandeja. No Linux, instalar o `.deb` pede a senha de administrador.
+- **Atualização automática**: o app procura versão nova ao abrir e a cada 6 h. Quando acha, avisa e mostra o botão **⬆** na barra de baixo; só instala quando você clica (o app reinicia). Também dá para procurar pelo menu da bandeja. No Linux, instalar o `.deb` pede a senha de administrador.
 - **Backup da lista de contas**: cópias automáticas do `accounts.json` (uma por hora quando algo muda, e sempre antes de remover uma conta; ficam as 20 últimas). Se o arquivo sumir ou corromper, o app restaura sozinho a cópia mais recente e avisa.
 - **Links externos no navegador padrão**: links que abririam uma nova janela para outro site (wiki, Discord, YouTube) abrem no navegador do sistema. Links do próprio jogo e páginas de login (Google, Discord, Steam, OAuth em geral) continuam dentro do app, para o login cair na conta certa.
 - **Volta sozinho**:
@@ -120,7 +120,7 @@ Remover uma conta pelo app apaga também a sessão dela.
 
 | Arquivo | O que faz |
 |---|---|
-| `src-tauri/src/lib.rs` | Janela, contas, layout em grade e comandos chamados pela barra |
+| `src-tauri/src/lib.rs` | Janela, contas, layout em grade e comandos chamados pela interface |
 | `src-tauri/src/linux.rs` | Watchdog do WebKitGTK: novas tentativas, crash, travamento e mudo |
 | `src-tauri/src/mac.rs` | Watchdog do macOS: App Nap, ping, sem conexão, travamento e mudo |
 | `src-tauri/src/win.rs` | Watchdog do WebView2 (Windows): mesmas funções, mais os perfis e as flags do Chromium |
@@ -144,7 +144,7 @@ Remover uma conta pelo app apaga também a sessão dela.
 | `src-tauri/src/tray.rs` | Ícone na bandeja, menu e abrir com o sistema |
 | `src-tauri/src/links.rs` | Decide se uma nova janela abre no app ou no navegador padrão (com testes) |
 | `src-tauri/src/keepalive.js` | Injetado em cada página para o jogo não pausar em segundo plano (e a economia fora de vista) |
-| `src/main.ts`, `index.html` | Barra de controle (adicionar, recarregar, silenciar, expandir, remover) |
+| `src/main.ts`, `index.html` | Interface: barra lateral com os cartões das contas, painel à direita (editar, avisos, + Conta) e barra de baixo |
 
 ## Limitações conhecidas
 

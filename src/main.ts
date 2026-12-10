@@ -1,5 +1,40 @@
+import "@fontsource-variable/inter";
 import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
+import {
+  createElement,
+  ArrowUp,
+  Bell,
+  BellOff,
+  Check,
+  ChevronDown,
+  ChevronRight,
+  Clock,
+  Columns2,
+  Columns3,
+  Columns4,
+  Cpu,
+  Download,
+  GripVertical,
+  Info,
+  Keyboard,
+  LayoutGrid,
+  MemoryStick,
+  Minus,
+  Moon,
+  PanelLeft,
+  Pause,
+  Play,
+  Plus,
+  RotateCw,
+  Rows3,
+  Settings as SettingsIcon,
+  Smartphone,
+  User,
+  Volume2,
+  VolumeX,
+  X,
+} from "lucide";
 
 type Account = {
   id: string;
@@ -49,9 +84,86 @@ const STATUS_LABEL: Record<Status, string> = {
   login: "Precisa entrar na conta",
   paused: "Pausada (página fechada, sem gastar memória)",
 };
+/** Cor do texto do status no cartão. */
+const STATUS_TONE: Partial<Record<Status, "bad" | "warn">> = {
+  taken: "bad",
+  blocked: "bad",
+  login: "bad",
+  retrying: "warn",
+  crashed: "warn",
+  frozen: "warn",
+  waiting: "warn",
+};
+
+// ------------------------------------------------------------ ícones
+
+const ICONS = {
+  "arrow-up": ArrowUp,
+  bell: Bell,
+  "bell-off": BellOff,
+  check: Check,
+  "chevron-down": ChevronDown,
+  "chevron-right": ChevronRight,
+  clock: Clock,
+  "columns-2": Columns2,
+  "columns-3": Columns3,
+  "columns-4": Columns4,
+  cpu: Cpu,
+  download: Download,
+  "grip-vertical": GripVertical,
+  info: Info,
+  keyboard: Keyboard,
+  "layout-grid": LayoutGrid,
+  "memory-stick": MemoryStick,
+  minus: Minus,
+  moon: Moon,
+  "panel-left": PanelLeft,
+  pause: Pause,
+  play: Play,
+  plus: Plus,
+  "rotate-cw": RotateCw,
+  "rows-3": Rows3,
+  settings: SettingsIcon,
+  smartphone: Smartphone,
+  user: User,
+  "volume-2": Volume2,
+  "volume-x": VolumeX,
+  x: X,
+};
+type IconName = keyof typeof ICONS;
+
+function icon(name: IconName, size = 14): SVGElement {
+  return createElement(ICONS[name], { width: size, height: size, "stroke-width": 1.5, class: "lucide" });
+}
+
+// Ícones fixos do HTML: <i data-icon="nome" data-size="16">.
+for (const el of document.querySelectorAll<HTMLElement>("i[data-icon]")) {
+  const svg = icon(el.dataset.icon as IconName, Number(el.dataset.size) || 14);
+  for (const c of el.classList) svg.classList.add(c);
+  el.replaceWith(svg);
+}
+
+// Dicas dos campos dos painéis: viram um ⓘ ao lado do rótulo.
+for (const rotulo of document.querySelectorAll<HTMLElement>(".campo .rotulo")) {
+  const campo = rotulo.closest<HTMLElement>(".campo")!;
+  const dica = rotulo.dataset.ajuda ?? campo.title;
+  if (!dica) continue;
+  campo.removeAttribute("title");
+  const i = document.createElement("span");
+  i.className = "ajuda-i";
+  i.title = dica;
+  i.append(icon("info", 12));
+  rotulo.append(i);
+}
+
+// ------------------------------------------------------------ elementos
 
 const $ = <T extends HTMLElement>(id: string) => document.getElementById(id) as T;
-const chipsEl = $<HTMLDivElement>("chips");
+const cardsEl = $<HTMLDivElement>("chips");
+const lateralEl = $<HTMLElement>("lateral");
+const painelEl = $<HTMLElement>("painel");
+const barraEl = $<HTMLElement>("barra");
+const contasQtd = $<HTMLSpanElement>("contas-qtd");
 const form = $<HTMLFormElement>("add-form");
 const nameInput = $<HTMLInputElement>("add-name");
 const urlInput = $<HTMLInputElement>("add-url");
@@ -68,11 +180,10 @@ const editPause = $<HTMLSelectElement>("edit-pause");
 const editPauseTimes = $<HTMLSpanElement>("edit-pause-times");
 const editPauseDe = $<HTMLInputElement>("edit-pause-de");
 const editPauseAte = $<HTMLInputElement>("edit-pause-ate");
-const editTitle = $<HTMLSpanElement>("edit-title");
+const editTitle = $<HTMLHeadingElement>("edit-title");
 const editQuedas = $<HTMLOListElement>("edit-quedas");
 const editDispTexto = $<HTMLSpanElement>("edit-disp-texto");
 const editDispFaixa = $<HTMLDivElement>("edit-disp-faixa");
-const barEl = document.querySelector<HTMLElement>(".bar")!;
 const notifyBtn = $<HTMLButtonElement>("notify-btn");
 const avisosForm = $<HTMLFormElement>("avisos-form");
 const avisosPc = $<HTMLInputElement>("avisos-pc");
@@ -86,8 +197,14 @@ const muteAllBtn = $<HTMLButtonElement>("mute-all-btn");
 const reloadAllBtn = $<HTMLButtonElement>("reload-all-btn");
 const updateBtn = $<HTMLButtonElement>("update-btn");
 const layoutSel = $<HTMLSelectElement>("layout-sel");
+const layoutWrap = $<HTMLLabelElement>("layout-wrap");
+const totalEl = $<HTMLSpanElement>("total");
+const totalMem = $<HTMLSpanElement>("total-mem");
+const totalCpu = $<HTMLSpanElement>("total-cpu");
+const totalSep = $<HTMLSpanElement>("total-sep");
 const errorEl = $<HTMLParagraphElement>("error");
 const emptyEl = $<HTMLElement>("empty");
+const atalhosArraste = $<HTMLParagraphElement>("atalhos-arraste");
 
 let accounts: Account[] = [];
 const statuses = new Map<string, StatusEvent>();
@@ -96,10 +213,42 @@ let focused: string | null = null;
 let confirmingRemove: string | null = null;
 let errorTimer: number | undefined;
 let settings: Settings = { notifications: true, layout: "auto", celular: "", resumo_hora: "" };
-/** Conta sendo editada no formulário da barra. */
+/** Painel aberto à direita (um por vez). */
+let painel: "edit" | "avisos" | "add" | null = null;
+/** Conta sendo editada no painel. */
 let editing: Account | null = null;
-/** Painel de avisos (🔔) aberto. */
-let avisosOpen = false;
+
+// ------------------------------------------------------------ atalhos (barra lateral)
+
+const isMac = /Mac|iPhone|iPad/.test(navigator.platform || navigator.userAgent);
+const MOD = isMac ? "⌘" : "Ctrl";
+for (const el of document.querySelectorAll<HTMLElement>("kbd.mod")) el.textContent = MOD;
+gridBtn.title = `Voltar para a grade (${MOD}+0)`;
+reloadAllBtn.title = `Recarregar todas (${MOD}+Shift+R)`;
+
+const ATALHOS: [string[], string][] = [
+  [[MOD, "1…9"], "expande a conta"],
+  [[MOD, "0"], "volta para a grade"],
+  [["F5"], `recarrega a conta (ou ${MOD}+R)`],
+  [[MOD, "⇧", "R"], "recarrega todas"],
+  [["F11"], "tela cheia"],
+];
+$<HTMLUListElement>("atalhos-lista").replaceChildren(
+  ...ATALHOS.map(([teclas, texto]) => {
+    const li = document.createElement("li");
+    for (const t of teclas) {
+      const k = document.createElement("kbd");
+      k.textContent = t;
+      li.append(k);
+    }
+    const s = document.createElement("span");
+    s.textContent = texto;
+    li.append(s);
+    return li;
+  }),
+);
+
+// ------------------------------------------------------------ utilidades
 
 function showError(msg: string) {
   errorEl.textContent = "⚠ " + msg;
@@ -119,10 +268,10 @@ async function call<T>(cmd: string, args?: Record<string, unknown>): Promise<T |
   }
 }
 
-function button(label: string, title: string, onClick: () => void, cls = "") {
+function button(content: string | Node, title: string, onClick: () => void, cls = "") {
   const b = document.createElement("button");
   b.type = "button";
-  b.textContent = label;
+  b.append(content);
   b.title = title;
   if (cls) b.className = cls;
   b.addEventListener("click", onClick);
@@ -145,7 +294,12 @@ async function setZoom(acc: Account, zoom: number) {
 
 function renderNotifyBtn() {
   const celular = settings.celular !== "";
-  notifyBtn.textContent = (settings.notifications ? "🔔" : "🔕") + (celular ? "📱" : "");
+  notifyBtn.replaceChildren(icon(settings.notifications ? "bell" : "bell-off", 15));
+  if (celular) {
+    const cel = icon("smartphone", 13);
+    cel.classList.add("celular");
+    notifyBtn.append(cel);
+  }
   notifyBtn.classList.toggle("off", !settings.notifications && !celular);
   notifyBtn.title =
     (settings.notifications ? "Notificações ligadas neste computador" : "Notificações desligadas neste computador") +
@@ -165,6 +319,49 @@ function retakeLabel(retake: string) {
   const h = parseInt(retake);
   return `após ${h} ${h === 1 ? "hora" : "horas"}`;
 }
+
+// ------------------------------------------------------------ espaço das contas
+
+/**
+ * Conta ao Rust quanto da janela a interface ocupa (barra lateral, painel aberto
+ * e barra de baixo); as contas ficam no que sobra.
+ */
+let chromeAtual = "";
+function syncChrome() {
+  const chrome = {
+    left: lateralEl.offsetWidth,
+    right: painelEl.hidden ? 0 : painelEl.offsetWidth,
+    bottom: barraEl.offsetHeight,
+  };
+  const chave = JSON.stringify(chrome);
+  if (chave === chromeAtual) return;
+  chromeAtual = chave;
+  call("set_chrome", chrome).then((r) => {
+    if (r === undefined) chromeAtual = ""; // tenta de novo no próximo render
+  });
+}
+window.addEventListener("resize", syncChrome);
+
+// ------------------------------------------------------------ painel à direita
+
+function abrirPainel(p: "edit" | "avisos" | "add") {
+  if (p !== "edit") editing = null;
+  painel = p;
+  render();
+}
+
+function fecharPainel() {
+  painel = null;
+  editing = null;
+  render();
+}
+
+for (const b of painelEl.querySelectorAll<HTMLButtonElement>(".fechar")) b.addEventListener("click", fecharPainel);
+window.addEventListener("keydown", (e) => {
+  if (e.key === "Escape" && painel) fecharPainel();
+});
+
+// ------------------------------------------------------------ editar conta
 
 editPause.addEventListener("change", () => {
   editPauseTimes.hidden = editPause.value !== "on";
@@ -234,7 +431,6 @@ async function loadDisponibilidade(acc: Account) {
       return cel;
     }),
   );
-  syncBarHeight();
 }
 
 function formatDur(ms: number) {
@@ -268,6 +464,8 @@ async function loadHistorico(acc: Account) {
     editQuedas.replaceChildren(
       ...list.map((q) => {
         const li = document.createElement("li");
+        const dot = document.createElement("span");
+        dot.className = "dot " + q.status;
         const quando = document.createElement("span");
         quando.className = "quando";
         quando.textContent = formatQuando(q.inicio);
@@ -278,18 +476,15 @@ async function loadHistorico(acc: Account) {
         const dur = document.createElement("span");
         dur.className = "dur";
         dur.textContent = q.fim === null ? "ainda fora" : formatDur(q.fim - q.inicio);
-        li.append(quando, motivo, dur);
+        li.append(dot, quando, motivo, dur);
         return li;
       }),
     );
   }
-  syncBarHeight();
 }
 
 function openEditor(acc: Account) {
   resetSair();
-  form.hidden = true;
-  avisosOpen = false;
   editing = acc;
   editName.value = acc.name;
   editReload.value = String(acc.reload_hours ?? 0);
@@ -310,63 +505,46 @@ function openEditor(acc: Account) {
   editDispFaixa.replaceChildren();
   loadHistorico(acc);
   loadDisponibilidade(acc);
-  render();
+  abrirPainel("edit");
+  editForm.querySelector(".conteudo")!.scrollTop = 0;
   editName.focus();
   editName.select();
 }
 
-/** Com o painel de edição aberto, a barra cresce até caber o painel. */
-let barHeight: number | null = null;
-function syncBarHeight() {
-  const panel = editing ? editForm : avisosOpen ? avisosForm : null;
-  const h = panel ? barEl.offsetHeight + panel.offsetHeight : null;
-  if (h === barHeight) return;
-  barHeight = h;
-  call("set_toolbar_height", { height: h });
-}
+// ------------------------------------------------------------ arrastar cartões
 
-// A grade do painel muda de linhas com a largura da janela.
-window.addEventListener("resize", syncBarHeight);
-
-function closeEditor() {
-  editing = null;
-  render();
-}
-
-// ------------------------------------------------------------ arrastar contas
-
-/** Chip sendo arrastado para mudar a ordem das contas. */
-let drag: { id: string; startX: number; chip: HTMLElement; moved: boolean; pointerId: number } | null = null;
+/** Cartão sendo arrastado para mudar a ordem das contas. */
+let drag: { id: string; startY: number; card: HTMLElement; moved: boolean; pointerId: number } | null = null;
 /** O clique que vem logo depois de soltar não deve expandir a conta. */
 let suppressClick = false;
 
-function startDrag(e: PointerEvent, chip: HTMLElement, id: string) {
+function startDrag(e: PointerEvent, card: HTMLElement, id: string) {
   if (e.button !== 0 || (e.target as HTMLElement).closest("button")) return;
-  drag = { id, startX: e.clientX, chip, moved: false, pointerId: e.pointerId };
+  drag = { id, startY: e.clientY, card, moved: false, pointerId: e.pointerId };
   e.preventDefault(); // não começa seleção de texto (o clique continua funcionando)
 }
 
-chipsEl.addEventListener("pointermove", (e) => {
+cardsEl.addEventListener("pointermove", (e) => {
   if (!drag || e.pointerId !== drag.pointerId) return;
   if (!(e.buttons & 1)) {
     drag = null; // o botão foi solto sem a gente ver
     return;
   }
   if (!drag.moved) {
-    if (Math.abs(e.clientX - drag.startX) < 6) return; // ainda é um clique
+    if (Math.abs(e.clientY - drag.startY) < 6) return; // ainda é um clique
     drag.moved = true;
-    drag.chip.classList.add("dragging");
-    // Só captura agora: capturar no pointerdown mandaria o clique para o chip
+    drag.card.classList.add("dragging");
+    // Só captura agora: capturar no pointerdown mandaria o clique para o cartão
     // em vez do nome, e clicar no nome deixaria de expandir a conta.
-    drag.chip.setPointerCapture(e.pointerId);
+    drag.card.setPointerCapture(e.pointerId);
   }
-  const dragged = drag.chip;
-  const others = [...chipsEl.querySelectorAll<HTMLElement>(".chip")].filter((c) => c !== dragged);
+  const dragged = drag.card;
+  const others = [...cardsEl.querySelectorAll<HTMLElement>(".cartao")].filter((c) => c !== dragged);
   const before = others.find((c) => {
     const r = c.getBoundingClientRect();
-    return e.clientX < r.left + r.width / 2;
+    return e.clientY < r.top + r.height / 2;
   });
-  if ((before ?? null) !== dragged.nextElementSibling) chipsEl.insertBefore(dragged, before ?? null);
+  if ((before ?? null) !== dragged.nextElementSibling) cardsEl.insertBefore(dragged, before ?? null);
 });
 
 function endDrag(e: PointerEvent) {
@@ -374,11 +552,11 @@ function endDrag(e: PointerEvent) {
   const d = drag;
   drag = null;
   if (!d.moved) return;
-  d.chip.classList.remove("dragging");
+  d.card.classList.remove("dragging");
   window.getSelection()?.removeAllRanges();
   suppressClick = true;
   setTimeout(() => (suppressClick = false), 0);
-  const ids = [...chipsEl.querySelectorAll<HTMLElement>(".chip")].map((c) => c.dataset.id!);
+  const ids = [...cardsEl.querySelectorAll<HTMLElement>(".cartao")].map((c) => c.dataset.id!);
   if (ids.join() !== accounts.map((a) => a.id).join()) {
     const byId = new Map(accounts.map((a) => [a.id, a]));
     accounts = ids.map((id) => byId.get(id)!);
@@ -388,164 +566,207 @@ function endDrag(e: PointerEvent) {
   }
   render(); // inclui o que chegou durante o arraste (ex.: status de conta)
 }
-// Roda do mouse rola a faixa de chips de lado (quando não cabem todos).
-chipsEl.addEventListener(
-  "wheel",
-  (e) => {
-    if (Math.abs(e.deltaY) <= Math.abs(e.deltaX) || chipsEl.scrollWidth <= chipsEl.clientWidth) return;
-    chipsEl.scrollLeft += e.deltaY;
-    e.preventDefault();
-  },
-  { passive: false },
-);
 
-// Na janela: o botão pode ser solto fora da barra de chips.
+// Na janela: o botão pode ser solto fora da lista de cartões.
 window.addEventListener("pointerup", endDrag);
 window.addEventListener("pointercancel", endDrag);
 
+// ------------------------------------------------------------ desenho
+
 function render() {
-  // Durante o arraste o DOM dos chips não pode ser refeito; endDrag renderiza.
+  // Durante o arraste o DOM dos cartões não pode ser refeito; endDrag renderiza.
   if (drag?.moved) return;
-  editForm.hidden = editing === null;
-  avisosForm.hidden = !avisosOpen;
-  editTitle.hidden = editing === null && !avisosOpen;
+
+  if (painel === "edit" && !editing) painel = null;
+  painelEl.hidden = painel === null;
+  editForm.hidden = painel !== "edit";
+  avisosForm.hidden = painel !== "avisos";
+  form.hidden = painel !== "add";
   if (editing) editTitle.textContent = `Editar “${editing.name}”`;
-  else if (avisosOpen) editTitle.textContent = "Avisos";
-  syncBarHeight();
-  const busy = !form.hidden || editing !== null || avisosOpen;
-  notifyBtn.hidden = busy;
-  chipsEl.hidden = busy;
-  addBtn.hidden = busy;
-  gridBtn.hidden = busy || focused === null;
-  layoutSel.hidden = busy || focused !== null || accounts.length < 2;
-  muteAllBtn.hidden = reloadAllBtn.hidden = busy || accounts.length < 2;
+
+  const n = accounts.length;
+  contasQtd.textContent = n ? String(n) : "nenhuma";
+  emptyEl.hidden = n > 0;
+  cardsEl.hidden = n === 0;
+  atalhosArraste.hidden = n < 2;
+  gridBtn.hidden = focused === null;
+  layoutWrap.hidden = focused !== null || n < 2;
+  muteAllBtn.hidden = reloadAllBtn.hidden = n < 2;
   const allMuted = accounts.every((a) => a.muted);
-  muteAllBtn.textContent = allMuted ? "🔊" : "🔇";
+  muteAllBtn.replaceChildren(icon(allMuted ? "volume-2" : "volume-x", 16));
   muteAllBtn.title = allMuted ? "Ativar o som de todas" : "Silenciar todas";
-  emptyEl.hidden = accounts.length > 0;
 
-  chipsEl.replaceChildren(
-    ...accounts.map((acc, i) => {
-      const st = statuses.get(acc.id);
-      const chip = document.createElement("div");
-      chip.className = "chip" + (focused === acc.id ? " focused" : "") + (acc.paused ? " paused" : "");
-      chip.dataset.id = acc.id;
-      chip.title = "Arraste para mudar a ordem";
-      chip.addEventListener("pointerdown", (e) => startDrag(e, chip, acc.id));
+  cardsEl.replaceChildren(...accounts.map(renderCard));
+  renderUsage();
+  syncChrome();
+}
 
-      const dot = document.createElement("span");
-      if (acc.paused) {
-        dot.className = "dot paused";
-        dot.title = STATUS_LABEL.paused;
-      } else {
-        dot.className = "dot " + (st?.status ?? "");
-        dot.title = st ? STATUS_LABEL[st.status] + (st.detail ? `: ${st.detail}` : "") : "Iniciando";
+function renderCard(acc: Account, i: number) {
+  const st = statuses.get(acc.id);
+  const editando = painel === "edit" && editing?.id === acc.id;
+  const card = document.createElement("div");
+  card.className =
+    "cartao" + (focused === acc.id || editando ? " selecionado" : "") + (acc.paused ? " paused" : "");
+  card.dataset.id = acc.id;
+  card.addEventListener("pointerdown", (e) => startDrag(e, card, acc.id));
+
+  // Linha 1: número (vira a alça de arrastar), status, nome, recarga, uso.
+  const l1 = document.createElement("div");
+  l1.className = "l1";
+  const num = document.createElement("span");
+  num.className = "num" + (i < 9 ? "" : " vazio");
+  num.title = "Arraste para mudar a ordem";
+  const n = document.createElement("span");
+  n.className = "n";
+  n.textContent = i < 9 ? String(i + 1) : "";
+  num.append(n, icon("grip-vertical", 12));
+
+  const dot = document.createElement("span");
+  const statusText = acc.paused
+    ? STATUS_LABEL.paused
+    : st
+      ? STATUS_LABEL[st.status] + (st.detail ? `: ${st.detail}` : "")
+      : "Iniciando";
+  dot.className = "dot " + (acc.paused ? "paused" : (st?.status ?? ""));
+  dot.title = statusText;
+
+  const name = document.createElement("span");
+  name.className = "name";
+  name.textContent = acc.name;
+  const hours = acc.reload_hours ?? 0;
+  name.title = acc.paused
+    ? `${acc.url}\nPausada: clique em ▶ para acordar`
+    : `${acc.url}\nClique para expandir` +
+      (i < 9 ? ` (${MOD}+${i + 1})` : "") +
+      (hours ? `\nRecarrega a cada ${hours} ${hours === 1 ? "hora" : "horas"}` : "") +
+      (acc.retake ? `\nSe for aberta em outro lugar, volta ${retakeLabel(acc.retake)}` : "") +
+      (acc.reload_mem_mb ? `\nRecarrega se passar de ${formatMem(acc.reload_mem_mb * 1024 * 1024)}` : "") +
+      (acc.economia ? `\nFora de vista: ${acc.economia} ${acc.economia === 1 ? "quadro" : "quadros"}/s` : "") +
+      (acc.pause_at ? `\nDorme das ${acc.pause_at.replace("-", " às ")}` : "") +
+      (noAr24.has(acc.id) ? `\nNo ar ${formatNoAr(noAr24.get(acc.id)!)} nas últimas 24 h` : "") +
+      (quedas24.get(acc.id)
+        ? `\n${quedas24.get(acc.id)} ${quedas24.get(acc.id) === 1 ? "queda" : "quedas"} nas últimas 24 h (veja no ⚙)`
+        : "");
+  name.addEventListener("click", () => {
+    if (!suppressClick && !acc.paused) setFocus(focused === acc.id ? null : acc.id);
+  });
+
+  l1.append(num, dot, name);
+  if (hours && !acc.paused) {
+    const timer = document.createElement("span");
+    timer.className = "timer";
+    timer.append(icon("clock", 11), `${hours}h`);
+    timer.title = `Recarrega a cada ${hours} ${hours === 1 ? "hora" : "horas"}`;
+    l1.append(timer);
+  }
+  if (!acc.paused) {
+    const use = document.createElement("span");
+    use.className = "usage";
+    l1.append(use);
+  }
+
+  // Linha 2: o status por extenso.
+  const l2 = document.createElement("div");
+  l2.className = "l2";
+  if (acc.paused) {
+    l2.textContent = acc.pause_at ? `Pausada · dorme das ${acc.pause_at.replace("-", " às ")}` : STATUS_LABEL.paused;
+  } else {
+    l2.textContent = st ? STATUS_LABEL[st.status] : "Iniciando";
+    const tone = st && STATUS_TONE[st.status];
+    if (tone) l2.classList.add(tone);
+  }
+  l2.title = statusText;
+
+  // Linha 3: zoom e ações.
+  const l3 = document.createElement("div");
+  l3.className = "l3" + (acc.paused ? " pausada" : "");
+
+  const removing = confirmingRemove === acc.id;
+  const removeBtn = button(
+    removing ? "Remover?" : icon("x", 15),
+    removing ? "Clique de novo para remover a conta e apagar o login" : "Remover conta",
+    async () => {
+      if (!removing) {
+        confirmingRemove = acc.id;
+        render();
+        setTimeout(() => {
+          if (confirmingRemove === acc.id) {
+            confirmingRemove = null;
+            render();
+          }
+        }, 3000);
+        return;
       }
+      confirmingRemove = null;
+      await call("remove_account", { id: acc.id });
+      if (focused === acc.id) focused = null;
+      if (editing?.id === acc.id) fecharPainel();
+      await loadSettings();
+      refresh();
+    },
+    removing ? "remover" : "",
+  );
 
-      const name = document.createElement("span");
-      name.className = "name";
-      name.textContent = acc.name;
-      const hours = acc.reload_hours ?? 0;
-      name.title = acc.paused
-        ? `${acc.url}\nPausada: clique em ▶ para acordar`
-        : `${acc.url}\nClique para expandir` +
-          (i < 9 ? ` (Ctrl+${i + 1})` : "") +
-          (hours ? `\nRecarrega a cada ${hours} ${hours === 1 ? "hora" : "horas"}` : "") +
-          (acc.retake ? `\nSe for aberta em outro lugar, volta ${retakeLabel(acc.retake)}` : "") +
-          (acc.reload_mem_mb ? `\nRecarrega se passar de ${formatMem(acc.reload_mem_mb * 1024 * 1024)}` : "") +
-          (acc.economia ? `\nFora de vista: ${acc.economia} ${acc.economia === 1 ? "quadro" : "quadros"}/s` : "") +
-          (acc.pause_at ? `\nDorme das ${acc.pause_at.replace("-", " às ")}` : "") +
-          (noAr24.has(acc.id) ? `\nNo ar ${formatNoAr(noAr24.get(acc.id)!)} nas últimas 24 h` : "") +
-          (quedas24.get(acc.id) ? `\n${quedas24.get(acc.id)} ${quedas24.get(acc.id) === 1 ? "queda" : "quedas"} nas últimas 24 h (veja no ⚙)` : "");
-      name.addEventListener("click", () => {
-        if (!suppressClick && !acc.paused) setFocus(focused === acc.id ? null : acc.id);
-      });
+  const settingsBtn = button(
+    icon("settings", 15),
+    "Editar conta (nome, recargas, pausa programada…)",
+    () => openEditor(acc),
+    editando ? "ativo" : "",
+  );
+  const pauseBtn = button(
+    icon(acc.paused ? "play" : "pause", 15),
+    acc.paused
+      ? "Acordar a conta (abre a página de novo, já logada)"
+      : "Pausar a conta (fecha a página e libera a memória; o login continua salvo)",
+    async () => {
+      const paused = !acc.paused;
+      pauseBtn.disabled = true;
+      if ((await call("set_paused", { id: acc.id, paused })) !== undefined) {
+        acc.paused = paused;
+        if (paused && focused === acc.id) focused = null;
+      }
+      render();
+    },
+    acc.paused ? "play" : "",
+  );
 
-      const muteBtn = button(acc.muted ? "🔇" : "🔊", acc.muted ? "Ativar som" : "Silenciar", async () => {
+  if (acc.paused) {
+    l3.append(pauseBtn, settingsBtn, removeBtn);
+  } else {
+    const zoom = acc.zoom ?? 1;
+    const zoomEl = document.createElement("span");
+    zoomEl.className = "zoom";
+    const level = button(`${Math.round(zoom * 100)}%`, "Zoom da página (clique para voltar a 100%)", () =>
+      setZoom(acc, 1),
+    );
+    level.classList.add("level");
+    zoomEl.append(
+      button(icon("minus", 13), "Diminuir zoom", () => setZoom(acc, stepZoom(zoom, -1))),
+      level,
+      button(icon("plus", 13), "Aumentar zoom", () => setZoom(acc, stepZoom(zoom, 1))),
+    );
+
+    const muteBtn = button(
+      icon(acc.muted ? "volume-x" : "volume-2", 15),
+      acc.muted ? "Ativar som" : "Silenciar",
+      async () => {
         const muted = !acc.muted;
         // Comandos sem retorno resolvem com null; undefined indica erro.
         if ((await call("set_muted", { id: acc.id, muted })) !== undefined) {
           acc.muted = muted;
           render();
         }
-      });
+      },
+      acc.muted ? "ativo" : "",
+    );
+    const reloadBtn = button(icon("rotate-cw", 14), "Recarregar (F5 com o foco na conta)", () =>
+      call("reload_account", { id: acc.id }),
+    );
+    l3.append(zoomEl, muteBtn, reloadBtn, pauseBtn, settingsBtn, removeBtn);
+  }
 
-      const reloadBtn = button("↻", "Recarregar (F5 com o foco na conta)", () => call("reload_account", { id: acc.id }));
-
-      const zoom = acc.zoom ?? 1;
-      const zoomEl = document.createElement("span");
-      zoomEl.className = "zoom";
-      const level = button(`${Math.round(zoom * 100)}%`, "Zoom da página (clique para voltar a 100%)", () =>
-        setZoom(acc, 1),
-      );
-      level.classList.add("level");
-      zoomEl.append(
-        button("−", "Diminuir zoom", () => setZoom(acc, stepZoom(zoom, -1))),
-        level,
-        button("+", "Aumentar zoom", () => setZoom(acc, stepZoom(zoom, 1))),
-      );
-
-      const removing = confirmingRemove === acc.id;
-      const removeBtn = button(
-        removing ? "Remover?" : "✕",
-        removing ? "Clique de novo para remover a conta e apagar o login" : "Remover conta",
-        async () => {
-          if (!removing) {
-            confirmingRemove = acc.id;
-            render();
-            setTimeout(() => {
-              if (confirmingRemove === acc.id) {
-                confirmingRemove = null;
-                render();
-              }
-            }, 3000);
-            return;
-          }
-          confirmingRemove = null;
-          await call("remove_account", { id: acc.id });
-          if (focused === acc.id) focused = null;
-          await loadSettings();
-  refresh();
-        },
-        removing ? "danger" : "",
-      );
-
-      const settingsBtn = button("⚙", "Editar conta (nome, recargas, pausa programada…)", () => openEditor(acc));
-      const pauseBtn = button(
-        acc.paused ? "▶" : "⏸",
-        acc.paused
-          ? "Acordar a conta (abre a página de novo, já logada)"
-          : "Pausar a conta (fecha a página e libera a memória; o login continua salvo)",
-        async () => {
-          const paused = !acc.paused;
-          pauseBtn.disabled = true;
-          if ((await call("set_paused", { id: acc.id, paused })) !== undefined) {
-            acc.paused = paused;
-            if (paused && focused === acc.id) focused = null;
-          }
-          render();
-        },
-      );
-
-      chip.append(dot, name);
-      if (!acc.paused) {
-        const use = document.createElement("span");
-        use.className = "usage";
-        chip.append(use);
-      }
-      if (hours && !acc.paused) {
-        const timer = document.createElement("span");
-        timer.className = "timer";
-        timer.textContent = `⏱${hours}h`;
-        timer.title = `Recarrega a cada ${hours} ${hours === 1 ? "hora" : "horas"}`;
-        chip.append(timer);
-      }
-      if (acc.paused) chip.append(pauseBtn, settingsBtn, removeBtn);
-      else chip.append(zoomEl, muteBtn, reloadBtn, pauseBtn, settingsBtn, removeBtn);
-      return chip;
-    }),
-  );
-  renderUsage();
+  card.append(l1, l2, l3);
+  return card;
 }
 
 function formatMem(bytes: number) {
@@ -554,28 +775,56 @@ function formatMem(bytes: number) {
   return `${(mb / 1024).toLocaleString("pt-BR", { maximumFractionDigits: 1 })} GB`;
 }
 
-const formatCpu = (cpu: number) => `${cpu < 10 ? cpu.toLocaleString("pt-BR", { maximumFractionDigits: 1 }) : Math.round(cpu)}%`;
+const formatCpu = (cpu: number) =>
+  `${cpu < 10 ? cpu.toLocaleString("pt-BR", { maximumFractionDigits: 1 }) : Math.round(cpu)}%`;
 
-/** Atualiza só o texto do uso, sem refazer os chips (não fecha dicas abertas). */
+function cpuSpan(cpu: number, texto: string) {
+  const s = document.createElement("span");
+  s.textContent = texto;
+  s.classList.toggle("busy", cpu >= 50);
+  return s;
+}
+
+/** Atualiza só o uso (cartões e total), sem refazer os cartões (não fecha dicas abertas). */
 function renderUsage() {
   const all = [...usage.values()].filter((u) => accounts.some((a) => a.id === u.id && !a.paused));
+  const temCpu = all.every((u) => u.cpu !== null);
+  const somaMem = all.reduce((s, u) => s + u.mem, 0);
+  const somaCpu = all.reduce((s, u) => s + (u.cpu ?? 0), 0);
   const total =
     all.length > 1
-      ? `\nTodas as contas: ${formatMem(all.reduce((s, u) => s + u.mem, 0))}` +
-        (all.every((u) => u.cpu !== null) ? `, ${formatCpu(all.reduce((s, u) => s + u.cpu!, 0))} de CPU` : "")
+      ? `\nTodas as contas: ${formatMem(somaMem)}` + (temCpu ? `, ${formatCpu(somaCpu)} de CPU` : "")
       : "";
-  for (const el of chipsEl.querySelectorAll<HTMLElement>(".usage")) {
-    const u = usage.get(el.closest<HTMLElement>(".chip")!.dataset.id!);
+  for (const el of cardsEl.querySelectorAll<HTMLElement>(".usage")) {
+    const u = usage.get(el.closest<HTMLElement>(".cartao")!.dataset.id!);
     el.hidden = !u;
     if (!u) continue;
-    el.textContent = formatMem(u.mem) + (u.cpu === null ? "" : ` · ${formatCpu(u.cpu)}`);
-    el.classList.toggle("busy", (u.cpu ?? 0) >= 50);
+    el.replaceChildren(formatMem(u.mem));
+    if (u.cpu !== null) el.append(" · ", cpuSpan(u.cpu, formatCpu(u.cpu)));
     el.title =
       `Memória: ${formatMem(u.mem)}` +
       (u.cpu === null ? "" : `\nCPU: ${formatCpu(u.cpu)} de um núcleo`) +
       total +
       "\n(atualiza a cada 5 segundos)";
   }
+
+  // Total na barra de baixo.
+  totalEl.hidden = all.length < 2;
+  if (!totalEl.hidden) {
+    totalMem.textContent = formatMem(somaMem);
+    const cpuIcon = totalCpu.previousElementSibling as SVGElement | null;
+    totalCpu.hidden = !temCpu;
+    if (cpuIcon) cpuIcon.style.display = temCpu ? "" : "none";
+    if (temCpu) {
+      totalCpu.textContent = `${formatCpu(somaCpu)} de CPU`;
+      totalCpu.classList.toggle("busy", all.some((u) => (u.cpu ?? 0) >= 50));
+    }
+    totalEl.title =
+      `Todas as contas abertas: ${formatMem(somaMem)} de memória` +
+      (temCpu ? `, ${formatCpu(somaCpu)} de CPU (100% = um núcleo)` : "") +
+      "\n(atualiza a cada 5 segundos)";
+  }
+  totalSep.hidden = totalEl.hidden || muteAllBtn.hidden;
 }
 
 // ------------------------------------------------------------ avisos (🔔)
@@ -584,25 +833,17 @@ function resultado(msg: string, cls: "" | "ok" | "erro") {
   avisosResultado.textContent = msg;
   avisosResultado.className = "resultado " + cls;
   avisosResultado.hidden = msg === "";
-  syncBarHeight();
-}
-
-function closeAvisos() {
-  avisosOpen = false;
-  render();
 }
 
 notifyBtn.addEventListener("click", () => {
-  form.hidden = true;
-  editing = null;
-  avisosOpen = true;
   avisosPc.checked = settings.notifications;
   avisosCelular.value = settings.celular;
   avisosResumo.value = settings.resumo_hora ? "on" : "";
   avisosResumoHora.value = settings.resumo_hora || "08:00";
   avisosResumoHora.hidden = !settings.resumo_hora;
   resultado("", "");
-  render();
+  abrirPainel("avisos");
+  avisosForm.querySelector(".conteudo")!.scrollTop = 0;
   avisosCelular.focus();
 });
 
@@ -652,64 +893,67 @@ avisosForm.addEventListener("submit", async (e) => {
   }
   settings = { ...settings, ...novo };
   renderNotifyBtn();
-  closeAvisos();
+  fecharPainel();
 });
 
-$<HTMLButtonElement>("avisos-cancel").addEventListener("click", closeAvisos);
-avisosForm.addEventListener("keydown", (e) => {
-  if (e.key === "Escape") closeAvisos();
-});
-// A ajuda abre e fecha: a barra acompanha.
-avisosForm.querySelector("details")!.addEventListener("toggle", syncBarHeight);
+$<HTMLButtonElement>("avisos-cancel").addEventListener("click", fecharPainel);
 
 async function loadSettings() {
   settings = (await call<Settings>("get_settings")) ?? settings;
   renderNotifyBtn();
   layoutSel.value = settings.layout;
+  renderLayoutIcon();
+}
+
+/** O ícone do botão de arrumação acompanha a opção escolhida. */
+const LAYOUT_ICON: Record<string, IconName> = {
+  auto: "layout-grid",
+  linha: "columns-4",
+  "colunas-1": "rows-3",
+  "colunas-2": "columns-2",
+  "colunas-3": "columns-3",
+  "colunas-4": "columns-4",
+  destaque: "panel-left",
+};
+function renderLayoutIcon() {
+  layoutWrap.firstElementChild!.replaceWith(icon(LAYOUT_ICON[layoutSel.value] ?? "layout-grid", 14));
 }
 
 layoutSel.addEventListener("change", async () => {
   const layout = layoutSel.value;
   if ((await call("set_layout", { layout })) !== undefined) settings.layout = layout;
   else layoutSel.value = settings.layout;
+  renderLayoutIcon();
 });
 
 async function refresh() {
   accounts = (await call<Account[]>("list_accounts")) ?? [];
+  if (editing) editing = accounts.find((a) => a.id === editing!.id) ?? null;
   render();
 }
 
+// ------------------------------------------------------------ + Conta
+
 addBtn.addEventListener("click", () => {
-  editing = null;
-  avisosOpen = false;
-  form.hidden = false;
   nameInput.value = "";
   urlInput.value = accounts.at(-1)?.url ?? "";
-  render();
+  abrirPainel("add");
   (urlInput.value ? nameInput : urlInput).focus();
 });
 
-$<HTMLButtonElement>("add-cancel").addEventListener("click", () => {
-  form.hidden = true;
-  render();
-});
+$<HTMLButtonElement>("add-cancel").addEventListener("click", fecharPainel);
 
 form.addEventListener("submit", async (e) => {
   e.preventDefault();
   const acc = await call<Account>("add_account", { name: nameInput.value, url: urlInput.value });
   if (!acc) return;
-  form.hidden = true;
+  painel = null;
   focused = null;
   await loadSettings();
   refresh();
 });
 
-form.addEventListener("keydown", (e) => {
-  if (e.key === "Escape") {
-    form.hidden = true;
-    render();
-  }
-});
+// ------------------------------------------------------------ barra de baixo
 
 gridBtn.addEventListener("click", () => setFocus(null));
 
@@ -725,7 +969,7 @@ muteAllBtn.addEventListener("click", async () => {
 
 reloadAllBtn.addEventListener("click", () => call("reload_all_accounts"));
 
-// Atalhos com o foco na barra (com o foco no jogo, quem cuida é o atalhos.js).
+// Atalhos com o foco na interface (com o foco no jogo, quem cuida é o atalhos.js).
 function shortcutFor(e: KeyboardEvent): string | null {
   if (e.isComposing) return null;
   const mod = e.ctrlKey || e.metaKey;
@@ -765,14 +1009,15 @@ function renderUpdate() {
   updateBtn.hidden = update === null;
   if (!update) return;
   updateBtn.disabled = updateState === "installing";
+  updateBtn.classList.toggle("confirmar", updateState === "confirm");
   if (updateState === "installing") {
-    updateBtn.textContent = updatePercent === null ? "⬇ Baixando…" : `⬇ ${updatePercent}%`;
+    updateBtn.replaceChildren(icon("download", 14), updatePercent === null ? "Baixando…" : `${updatePercent}%`);
     updateBtn.title = `Baixando a versão ${update.version}`;
   } else if (updateState === "confirm") {
-    updateBtn.textContent = "Reiniciar e atualizar?";
+    updateBtn.replaceChildren("Reiniciar e atualizar?");
     updateBtn.title = "Clique de novo: o app baixa a versão nova e reinicia (as contas recarregam)";
   } else {
-    updateBtn.textContent = `⬆ ${update.version}`;
+    updateBtn.replaceChildren(icon("arrow-up", 14), update.version);
     updateBtn.title =
       `Atualizar para a versão ${update.version} (o app reinicia)` + (update.notes ? `\n\n${update.notes}` : "");
   }
@@ -819,6 +1064,8 @@ listen<string | null>("focus-changed", ({ payload }) => {
   render();
 });
 
+// ------------------------------------------------------------ salvar a edição
+
 editForm.addEventListener("submit", async (e) => {
   e.preventDefault();
   if (!editing) return;
@@ -835,10 +1082,11 @@ editForm.addEventListener("submit", async (e) => {
   });
   if (!updated) return;
   editing = null;
+  painel = null;
   await refresh();
 });
 
-$<HTMLButtonElement>("edit-cancel").addEventListener("click", closeEditor);
+$<HTMLButtonElement>("edit-cancel").addEventListener("click", fecharPainel);
 
 // Sair da conta: o segundo clique (em até 4 s) confirma.
 const sairBtn = $<HTMLButtonElement>("edit-sair");
@@ -847,24 +1095,24 @@ function resetSair() {
   clearTimeout(sairTimer);
   sairBtn.textContent = "Sair da conta…";
   sairBtn.classList.remove("danger");
+  sairBtn.parentElement!.classList.remove("confirmando");
 }
 sairBtn.addEventListener("click", async () => {
   if (!editing) return;
   if (!sairBtn.classList.contains("danger")) {
     sairBtn.textContent = "Apagar o login e os dados salvos desta conta?";
     sairBtn.classList.add("danger");
+    sairBtn.parentElement!.classList.add("confirmando");
     sairTimer = window.setTimeout(resetSair, 4000);
     return;
   }
   resetSair();
   const id = editing.id;
   if ((await call("sair_da_conta", { id })) === undefined) return;
-  closeEditor();
+  fecharPainel();
 });
 
-editForm.addEventListener("keydown", (e) => {
-  if (e.key === "Escape") closeEditor();
-});
+// ------------------------------------------------------------ eventos do Rust
 
 // A pausa programada pausou ou acordou uma conta.
 listen("accounts-changed", () => refresh());
@@ -880,19 +1128,17 @@ listen<Usage[]>("account-usage", ({ payload }) => {
   for (const u of payload) usage.set(u.id, u);
   // O limite de memória só aparece onde a medição funciona de verdade.
   const memField = $<HTMLDivElement>("edit-mem-field");
-  if (payload.length > 0 && memField.hidden) {
-    memField.hidden = false;
-    syncBarHeight();
-  }
+  if (payload.length > 0 && memField.hidden) memField.hidden = false;
   renderUsage();
 });
 
-// Status emitidos antes de a barra carregar (os que chegaram depois já valem).
+// Status emitidos antes de a interface carregar (os que chegaram depois já valem).
 call<StatusEvent[]>("list_statuses").then((list) => {
   for (const st of list ?? []) if (!statuses.has(st.id)) statuses.set(st.id, st);
   render();
 });
 
+renderNotifyBtn();
 loadSettings();
 refresh();
 refreshQuedas();

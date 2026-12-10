@@ -7,209 +7,311 @@
     <link rel="stylesheet" href="/src/style.css" />
     <script type="module" src="/src/main.ts"></script>
   </head>
+  <!--
+    Esta página ocupa a janela inteira. As contas são webviews nativas desenhadas
+    POR CIMA dela, no espaço que sobra entre a barra lateral, o painel e a barra de
+    baixo (o Rust recebe esse espaço por `set_chrome`). Nada daqui pode aparecer
+    sobre a área das contas: dicas usam `title` e menus são nativos (<select>).
+  -->
   <body>
-    <header class="bar">
-      <div class="brand">Idle&nbsp;Deck</div>
+    <aside class="lateral" id="lateral">
+      <div class="marca">
+        <svg class="logo" viewBox="0 0 24 24" aria-hidden="true">
+          <rect width="24" height="24" rx="5" fill="#1E2129" />
+          <rect x="5" y="5" width="6.5" height="6.5" rx="1.5" fill="#5B8CFF" />
+          <rect x="12.5" y="5" width="6.5" height="6.5" rx="1.5" fill="#3ECF7A" />
+          <rect x="5" y="12.5" width="6.5" height="6.5" rx="1.5" fill="#F0B429" />
+          <rect x="12.5" y="12.5" width="6.5" height="6.5" rx="1.5" fill="#8B92A3" />
+        </svg>
+        <span>Idle Deck</span>
+      </div>
 
-      <div class="chips" id="chips"></div>
+      <div class="secao">
+        <span>Contas</span>
+        <span id="contas-qtd"></span>
+      </div>
 
-      <form class="add-form" id="add-form" hidden>
-        <input id="add-name" placeholder="Nome (ex.: Conta 2)" maxlength="40" />
-        <input id="add-url" placeholder="URL do jogo" required />
-        <button type="submit" class="primary">Adicionar</button>
-        <button type="button" id="add-cancel">Cancelar</button>
+      <div class="cartoes" id="chips"></div>
+
+      <button type="button" id="add-btn" class="primary largo"><i data-icon="plus"></i>Conta</button>
+
+      <div class="atalhos">
+        <div class="secao"><span><i data-icon="keyboard"></i>Atalhos</span></div>
+        <ul id="atalhos-lista"></ul>
+        <p id="atalhos-arraste">Arraste um cartão para mudar a ordem.</p>
+      </div>
+    </aside>
+
+    <main class="area">
+      <section class="vazio" id="empty" hidden>
+        <svg class="logo grande" viewBox="0 0 24 24" aria-hidden="true">
+          <rect width="24" height="24" rx="5" fill="#1E2129" />
+          <rect x="5" y="5" width="6.5" height="6.5" rx="1.5" fill="#5B8CFF" />
+          <rect x="12.5" y="5" width="6.5" height="6.5" rx="1.5" fill="#3ECF7A" />
+          <rect x="5" y="12.5" width="6.5" height="6.5" rx="1.5" fill="#F0B429" />
+          <rect x="12.5" y="12.5" width="6.5" height="6.5" rx="1.5" fill="#8B92A3" />
+        </svg>
+        <h1>Nenhuma conta ainda</h1>
+        <p>
+          Clique em + Conta, cole a URL do jogo e faça login. Cada conta tem sua própria sessão e fica
+          lado a lado nesta janela.
+        </p>
+        <ul>
+          <li><i data-icon="moon"></i>Continua rodando com a janela minimizada.</li>
+          <li><i data-icon="rotate-cw"></i>Se a página cair ou travar, ela recarrega sozinha.</li>
+          <li><i data-icon="user"></i>Para usar várias contas do mesmo jogo, adicione a mesma URL mais de uma vez.</li>
+        </ul>
+        <p class="importar">
+          Já usa o Idle Deck em outro PC? Exporte as contas lá (menu da bandeja) e
+          <button type="button" id="import-btn">importe a lista</button>
+        </p>
+      </section>
+    </main>
+
+    <!-- Painel à direita: um por vez (editar conta, avisos ou adicionar conta). -->
+    <aside class="painel" id="painel" hidden>
+      <!-- Editar conta -->
+      <form id="edit-form" hidden>
+        <header>
+          <i data-icon="settings"></i>
+          <h2 id="edit-title"></h2>
+          <button type="button" class="fechar" title="Fechar (Esc)"><i data-icon="x"></i></button>
+        </header>
+        <div class="conteudo">
+          <label class="campo">
+            <span class="rotulo">Nome</span>
+            <input id="edit-name" placeholder="Nome" maxlength="40" required />
+          </label>
+          <div class="campo">
+            <span class="rotulo" data-ajuda="Recarregar a página de tempos em tempos (jogos idle ficam lentos depois de muitas horas)">Recarga programada</span>
+            <select id="edit-reload">
+              <option value="0">desligada</option>
+              <option value="1">a cada 1 hora</option>
+              <option value="2">a cada 2 horas</option>
+              <option value="3">a cada 3 horas</option>
+              <option value="4">a cada 4 horas</option>
+              <option value="6">a cada 6 horas</option>
+              <option value="8">a cada 8 horas</option>
+              <option value="12">a cada 12 horas</option>
+              <option value="24">a cada 24 horas</option>
+            </select>
+          </div>
+          <div class="campo" id="edit-mem-field" hidden>
+            <span class="rotulo" data-ajuda="Jogos idle acumulam memória com as horas. Reiniciar a página devolve tudo (no máximo uma vez a cada 10 minutos).">Limite de memória</span>
+            <select id="edit-mem">
+              <option value="0">sem limite</option>
+              <option value="500">recarregar acima de 500 MB</option>
+              <option value="1024">recarregar acima de 1 GB</option>
+              <option value="1536">recarregar acima de 1,5 GB</option>
+              <option value="2048">recarregar acima de 2 GB</option>
+              <option value="3072">recarregar acima de 3 GB</option>
+              <option value="4096">recarregar acima de 4 GB</option>
+            </select>
+          </div>
+          <div class="campo">
+            <span class="rotulo" data-ajuda="Quando a conta não está à vista (outra conta expandida, janela minimizada ou na bandeja), desenha menos quadros por segundo e gasta menos CPU. Jogos que contam o progresso por quadro podem render menos: confira se o jogo continua avançando. Mudar recarrega a conta.">Fora de vista</span>
+            <select id="edit-economia">
+              <option value="0">rodar normal</option>
+              <option value="10">economizar CPU (10 quadros/s)</option>
+              <option value="1">economizar muito (1 quadro/s)</option>
+            </select>
+          </div>
+          <div class="campo">
+            <span class="rotulo" data-ajuda="Quando a conta é aberta em outro aparelho, ela fica parada aqui. Voltar sozinha derruba o outro aparelho.">Se for aberta em outro lugar</span>
+            <div class="linha">
+              <select id="edit-retake">
+                <option value="">esperar o ↻</option>
+                <option value="1h">voltar em 1 hora</option>
+                <option value="2h">voltar em 2 horas</option>
+                <option value="4h">voltar em 4 horas</option>
+                <option value="8h">voltar em 8 horas</option>
+                <option value="12h">voltar em 12 horas</option>
+                <option value="at">voltar às…</option>
+              </select>
+              <input type="time" id="edit-retake-at" hidden />
+            </div>
+          </div>
+          <div class="campo">
+            <span class="rotulo" data-ajuda="A conta dorme (página fechada, sem gastar memória) nesse horário e acorda sozinha no fim. Acordar na mão vale até o próximo horário.">Pausa programada</span>
+            <div class="linha">
+              <select id="edit-pause">
+                <option value="">desligada</option>
+                <option value="on">dormir das</option>
+              </select>
+              <span class="pause-times" id="edit-pause-times" hidden>
+                <input type="time" id="edit-pause-de" />
+                <span class="as">às</span>
+                <input type="time" id="edit-pause-ate" />
+              </span>
+            </div>
+          </div>
+          <div class="campo disponibilidade" title="Só conta o tempo com a conta aberta (app fechado ou conta pausada não entram)">
+            <span class="rotulo">No ar</span>
+            <span id="edit-disp-texto"></span>
+            <div class="faixa" id="edit-disp-faixa"></div>
+            <div class="faixa-legenda"><span>24 h atrás</span><span>agora</span></div>
+          </div>
+          <div class="campo historico">
+            <span class="rotulo">Últimas quedas</span>
+            <ol id="edit-quedas"></ol>
+          </div>
+        </div>
+        <footer>
+          <div class="botoes">
+            <button type="submit" class="primary">Salvar</button>
+            <button type="button" id="edit-cancel">Cancelar</button>
+            <button
+              type="button"
+              id="edit-sair"
+              class="sair"
+              title="Apaga o login, os cookies e os dados salvos do site só nesta conta (inclusive o progresso de jogos que salvam só no navegador) e abre o jogo de novo, para entrar com outro usuário"
+            >
+              Sair da conta…
+            </button>
+          </div>
+        </footer>
       </form>
 
-      <span class="form-title" id="edit-title" hidden></span>
-
-      <div class="actions">
-        <select id="layout-sel" title="Arrumação das contas na janela">
-          <option value="auto">▦ Automático</option>
-          <option value="linha">▥ Lado a lado</option>
-          <option value="colunas-1">☰ 1 coluna</option>
-          <option value="colunas-2">2 colunas</option>
-          <option value="colunas-3">3 colunas</option>
-          <option value="colunas-4">4 colunas</option>
-          <option value="destaque">◧ Destaque</option>
-        </select>
-        <button id="grid-btn" title="Voltar para a grade (Ctrl+0)" hidden>▦ Grade</button>
-        <button id="mute-all-btn" title="Silenciar todas">🔇</button>
-        <button id="reload-all-btn" title="Recarregar todas (Ctrl+Shift+R)">↻</button>
-        <button id="update-btn" class="update" hidden></button>
-        <button id="notify-btn" title="Notificações">🔔</button>
-        <button id="add-btn" class="primary">+ Conta</button>
-      </div>
-    </header>
-
-    <!-- Painel de edição: a barra cresce enquanto ele está aberto. -->
-    <form class="edit-panel" id="edit-form" hidden>
-      <div class="campos">
-        <div class="campo">
-          <span class="rotulo">Nome</span>
-          <input id="edit-name" placeholder="Nome" maxlength="40" required />
-        </div>
-        <div class="campo" title="Recarregar a página de tempos em tempos (jogos idle ficam lentos depois de muitas horas)">
-          <span class="rotulo">Recarga programada</span>
-          <select id="edit-reload">
-            <option value="0">desligada</option>
-            <option value="1">a cada 1 hora</option>
-            <option value="2">a cada 2 horas</option>
-            <option value="3">a cada 3 horas</option>
-            <option value="4">a cada 4 horas</option>
-            <option value="6">a cada 6 horas</option>
-            <option value="8">a cada 8 horas</option>
-            <option value="12">a cada 12 horas</option>
-            <option value="24">a cada 24 horas</option>
-          </select>
-        </div>
-        <div class="campo" id="edit-mem-field" hidden title="Jogos idle acumulam memória com as horas. Reiniciar a página devolve tudo (no máximo uma vez a cada 10 minutos).">
-          <span class="rotulo">Limite de memória</span>
-          <select id="edit-mem">
-            <option value="0">sem limite</option>
-            <option value="500">recarregar acima de 500 MB</option>
-            <option value="1024">recarregar acima de 1 GB</option>
-            <option value="1536">recarregar acima de 1,5 GB</option>
-            <option value="2048">recarregar acima de 2 GB</option>
-            <option value="3072">recarregar acima de 3 GB</option>
-            <option value="4096">recarregar acima de 4 GB</option>
-          </select>
-        </div>
-        <div class="campo" title="Quando a conta não está à vista (outra conta expandida, janela minimizada ou na bandeja), desenha menos quadros por segundo e gasta menos CPU. Jogos que contam o progresso por quadro podem render menos: confira se o jogo continua avançando. Mudar recarrega a conta.">
-          <span class="rotulo">Fora de vista</span>
-          <select id="edit-economia">
-            <option value="0">rodar normal</option>
-            <option value="10">economizar CPU (10 quadros/s)</option>
-            <option value="1">economizar muito (1 quadro/s)</option>
-          </select>
-        </div>
-        <div class="campo" title="Quando a conta é aberta em outro aparelho, ela fica parada aqui. Voltar sozinha derruba o outro aparelho.">
-          <span class="rotulo">Se for aberta em outro lugar</span>
-          <div class="linha">
-            <select id="edit-retake">
-              <option value="">esperar o ↻</option>
-              <option value="1h">voltar em 1 hora</option>
-              <option value="2h">voltar em 2 horas</option>
-              <option value="4h">voltar em 4 horas</option>
-              <option value="8h">voltar em 8 horas</option>
-              <option value="12h">voltar em 12 horas</option>
-              <option value="at">voltar às…</option>
-            </select>
-            <input type="time" id="edit-retake-at" hidden />
+      <!-- Avisos (🔔): no computador e no celular. -->
+      <form id="avisos-form" hidden>
+        <header>
+          <i data-icon="bell"></i>
+          <h2>Avisos</h2>
+          <button type="button" class="fechar" title="Fechar (Esc)"><i data-icon="x"></i></button>
+        </header>
+        <div class="conteudo">
+          <div class="campo">
+            <span class="rotulo">Neste computador</span>
+            <label class="check">
+              <input type="checkbox" id="avisos-pc" />
+              notificação do sistema quando uma conta cai, volta ou precisa de você
+            </label>
+            <ul class="gatilhos">
+              <li><i data-icon="check"></i>fora do ar há mais de 2 min</li>
+              <li><i data-icon="check"></i>voltou ao ar</li>
+              <li><i data-icon="check"></i>caiu 3 vezes em 10 min</li>
+              <li><i data-icon="check"></i>precisa de você (tomada ou deslogada)</li>
+            </ul>
+            <span class="nota">Clicar no aviso abre a janela com a conta expandida.</span>
           </div>
-        </div>
-        <div class="campo" title="A conta dorme (página fechada, sem gastar memória) nesse horário e acorda sozinha no fim. Acordar na mão vale até o próximo horário.">
-          <span class="rotulo">Pausa programada</span>
-          <div class="linha">
-            <select id="edit-pause">
-              <option value="">desligada</option>
-              <option value="on">dormir das</option>
-            </select>
-            <span class="pause-times" id="edit-pause-times" hidden>
-              <input type="time" id="edit-pause-de" />
-              <span class="rotulo">às</span>
-              <input type="time" id="edit-pause-ate" />
-            </span>
+          <div class="campo">
+            <span class="rotulo">No celular (opcional)</span>
+            <div class="linha">
+              <input id="avisos-celular" placeholder="Cole o link do ntfy, Discord ou Telegram" spellcheck="false" />
+              <button type="button" id="avisos-testar">Testar</button>
+            </div>
+            <span class="resultado" id="avisos-resultado" hidden></span>
+            <span class="nota servicos">Aceita link do <code>ntfy</code><code>Discord</code><code>Telegram</code><code>Slack</code></span>
+            <span class="nota">Os mesmos avisos chegam no celular, mesmo com as notificações deste computador desligadas.</span>
           </div>
+          <div class="campo" title="Uma mensagem por dia no celular com como cada conta passou as últimas 24 h: tempo no ar, quedas e como está agora">
+            <span class="rotulo">Resumo diário no celular</span>
+            <div class="linha">
+              <select id="avisos-resumo">
+                <option value="">desligado</option>
+                <option value="on">todo dia às</option>
+              </select>
+              <input type="time" id="avisos-resumo-hora" hidden />
+            </div>
+            <div class="linha">
+              <button type="button" id="avisos-resumo-agora" title="Manda o resumo agora para o link acima, para ver como fica">Mandar um agora</button>
+              <span class="nota">manda para o link acima</span>
+            </div>
+          </div>
+          <details class="ajuda">
+            <summary><i data-icon="chevron-right"></i>Como pegar o link<span class="nota">ntfy · Discord · Telegram</span></summary>
+            <ul>
+              <li>
+                <strong>ntfy</strong> (o mais simples): instale o app ntfy no celular, toque em + e
+                inscreva-se num tópico com um nome difícil de adivinhar. Cole
+                <code>https://ntfy.sh/</code> + o nome do tópico.
+              </li>
+              <li>
+                <strong>Discord</strong>: no canal, Editar canal › Integrações › Webhooks › Novo webhook ›
+                Copiar URL do webhook.
+              </li>
+              <li>
+                <strong>Telegram</strong>: crie um bot com o @BotFather e mande uma mensagem para ele. O seu id
+                aparece em <code>"chat":{"id":…</code> ao abrir
+                <code>https://api.telegram.org/bot&lt;token&gt;/getUpdates</code> no navegador. Cole
+                <code>https://api.telegram.org/bot&lt;token&gt;/sendMessage?chat_id=&lt;seu id&gt;</code>.
+              </li>
+            </ul>
+          </details>
+          <p class="alerta">Quem tiver o link consegue mandar mensagens para você: não compartilhe.</p>
         </div>
-      </div>
-      <div class="disponibilidade" title="Só conta o tempo com a conta aberta (app fechado ou conta pausada não entram)">
-        <span class="rotulo">No ar</span>
-        <span id="edit-disp-texto"></span>
-        <div class="faixa" id="edit-disp-faixa"></div>
-        <div class="faixa-legenda"><span>24 h atrás</span><span>agora</span></div>
-      </div>
-      <div class="historico">
-        <span class="rotulo">Últimas quedas</span>
-        <ol id="edit-quedas"></ol>
-      </div>
-      <div class="edit-actions">
-        <button type="submit" class="primary">Salvar</button>
-        <button type="button" id="edit-cancel">Cancelar</button>
-        <button
-          type="button"
-          id="edit-sair"
-          class="sair"
-          title="Apaga o login, os cookies e os dados salvos do site só nesta conta (inclusive o progresso de jogos que salvam só no navegador) e abre o jogo de novo, para entrar com outro usuário"
-        >
-          Sair da conta…
+        <footer>
+          <div class="botoes">
+            <button type="submit" class="primary">Salvar</button>
+            <button type="button" id="avisos-cancel">Cancelar</button>
+          </div>
+        </footer>
+      </form>
+
+      <!-- Adicionar conta -->
+      <form id="add-form" hidden>
+        <header>
+          <i data-icon="plus"></i>
+          <h2>Adicionar conta</h2>
+          <button type="button" class="fechar" title="Fechar (Esc)"><i data-icon="x"></i></button>
+        </header>
+        <div class="conteudo">
+          <label class="campo">
+            <span class="rotulo">Nome</span>
+            <input id="add-name" placeholder="Nome (ex.: Conta 2)" maxlength="40" />
+          </label>
+          <label class="campo">
+            <span class="rotulo">URL do jogo</span>
+            <input id="add-url" placeholder="URL do jogo" required spellcheck="false" />
+          </label>
+          <p class="dica-azul">
+            <i data-icon="user"></i>
+            <span>Para usar várias contas do mesmo jogo, adicione a mesma URL mais de uma vez. Cada conta tem sua própria sessão.</span>
+          </p>
+        </div>
+        <footer>
+          <div class="botoes">
+            <button type="submit" class="primary">Adicionar</button>
+            <button type="button" id="add-cancel">Cancelar</button>
+          </div>
+        </footer>
+      </form>
+    </aside>
+
+    <footer class="barra" id="barra">
+      <div class="esquerda">
+        <label class="arrumacao" id="layout-wrap" title="Arrumação das contas na janela">
+          <i data-icon="layout-grid"></i>
+          <select id="layout-sel">
+            <option value="auto">Automático</option>
+            <option value="linha">Lado a lado</option>
+            <option value="colunas-1">1 coluna</option>
+            <option value="colunas-2">2 colunas</option>
+            <option value="colunas-3">3 colunas</option>
+            <option value="colunas-4">4 colunas</option>
+            <option value="destaque">Destaque</option>
+          </select>
+          <i data-icon="chevron-down" class="seta"></i>
+        </label>
+        <button type="button" id="grid-btn" class="grade" title="Voltar para a grade (Ctrl+0)" hidden>
+          <i data-icon="layout-grid"></i>Grade<kbd class="mod">Ctrl</kbd><kbd>0</kbd>
         </button>
       </div>
-    </form>
-
-    <!-- Avisos (🔔): no computador e no celular. -->
-    <form class="edit-panel" id="avisos-form" hidden>
-      <div class="campos">
-        <div class="campo">
-          <span class="rotulo">Neste computador</span>
-          <label class="check">
-            <input type="checkbox" id="avisos-pc" />
-            notificação do sistema quando uma conta cai, volta ou precisa de você
-          </label>
-        </div>
-        <div class="campo largo">
-          <span class="rotulo">No celular (opcional)</span>
-          <div class="linha">
-            <input id="avisos-celular" placeholder="Cole aqui o link do ntfy, Discord ou Telegram" spellcheck="false" />
-            <button type="button" id="avisos-testar">Testar</button>
-          </div>
-          <span class="resultado" id="avisos-resultado" hidden></span>
-        </div>
-        <div class="campo" title="Uma mensagem por dia no celular com como cada conta passou as últimas 24 h: tempo no ar, quedas e como está agora">
-          <span class="rotulo">Resumo diário no celular</span>
-          <div class="linha">
-            <select id="avisos-resumo">
-              <option value="">desligado</option>
-              <option value="on">todo dia às</option>
-            </select>
-            <input type="time" id="avisos-resumo-hora" hidden />
-            <button type="button" id="avisos-resumo-agora" title="Manda o resumo agora para o link acima, para ver como fica">Mandar um agora</button>
-          </div>
-        </div>
+      <div class="direita">
+        <span class="total" id="total" hidden>
+          <span class="rot">Todas:</span>
+          <i data-icon="memory-stick"></i><span id="total-mem"></span>
+          <i data-icon="cpu"></i><span id="total-cpu"></span>
+        </span>
+        <span class="sep" id="total-sep" hidden></span>
+        <button type="button" id="mute-all-btn" class="icone"></button>
+        <button type="button" id="reload-all-btn" class="icone" title="Recarregar todas (Ctrl+Shift+R)"><i data-icon="rotate-cw"></i></button>
+        <button type="button" id="update-btn" class="update" hidden></button>
+        <button type="button" id="notify-btn" class="icone"></button>
       </div>
-      <details class="ajuda">
-        <summary>Como pegar o link</summary>
-        <ul>
-          <li>
-            <strong>ntfy</strong> (o mais simples): instale o app ntfy no celular, toque em + e
-            inscreva-se num tópico com um nome difícil de adivinhar. Cole
-            <code>https://ntfy.sh/</code> + o nome do tópico.
-          </li>
-          <li>
-            <strong>Discord</strong>: no canal, Editar canal › Integrações › Webhooks › Novo webhook ›
-            Copiar URL do webhook.
-          </li>
-          <li>
-            <strong>Telegram</strong>: crie um bot com o @BotFather e mande uma mensagem para ele. O seu id
-            aparece em <code>"chat":{"id":…</code> ao abrir
-            <code>https://api.telegram.org/bot&lt;token&gt;/getUpdates</code> no navegador. Cole
-            <code>https://api.telegram.org/bot&lt;token&gt;/sendMessage?chat_id=&lt;seu id&gt;</code>.
-          </li>
-        </ul>
-        <p>Quem tiver o link consegue mandar mensagens para você: não compartilhe.</p>
-      </details>
-      <div class="edit-actions">
-        <button type="submit" class="primary">Salvar</button>
-        <button type="button" id="avisos-cancel">Cancelar</button>
-      </div>
-    </form>
+    </footer>
 
+    <!-- Erros: por cima da barra de baixo (nunca sobre as contas). -->
     <p class="error" id="error" hidden></p>
-
-    <main class="empty" id="empty" hidden>
-      <h1>Nenhuma conta ainda</h1>
-      <p>
-        Clique em <strong>+ Conta</strong>, cole a URL do jogo e faça login.
-        Cada conta tem sua própria sessão e fica lado a lado nesta janela.
-      </p>
-      <ul>
-        <li>Continua rodando com a janela minimizada.</li>
-        <li>Se a página cair ou travar, ela recarrega sozinha.</li>
-        <li>Para usar várias contas do mesmo jogo, adicione a mesma URL mais de uma vez.</li>
-      </ul>
-      <p class="importar">
-        Já usa o Idle Deck em outro PC? Exporte as contas lá (menu da bandeja) e
-        <button type="button" id="import-btn">importe a lista</button>.
-      </p>
-    </main>
   </body>
 </html>
