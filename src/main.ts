@@ -1,7 +1,11 @@
 import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
 
-type Account = { id: string; name: string; url: string; muted: boolean };
+type Account = { id: string; name: string; url: string; muted: boolean; zoom: number };
+type Settings = { notifications: boolean };
+
+/** Níveis de zoom oferecidos pelos botões − e +. */
+const ZOOM_STEPS = [0.25, 0.33, 0.5, 0.67, 0.75, 0.8, 0.9, 1, 1.1, 1.25, 1.5, 1.75, 2];
 type Status = "loading" | "ok" | "retrying" | "crashed" | "frozen";
 type StatusEvent = { id: string; status: Status; detail: string | null };
 
@@ -20,6 +24,7 @@ const nameInput = $<HTMLInputElement>("add-name");
 const urlInput = $<HTMLInputElement>("add-url");
 const addBtn = $<HTMLButtonElement>("add-btn");
 const gridBtn = $<HTMLButtonElement>("grid-btn");
+const notifyBtn = $<HTMLButtonElement>("notify-btn");
 const errorEl = $<HTMLParagraphElement>("error");
 const emptyEl = $<HTMLElement>("empty");
 
@@ -28,6 +33,7 @@ const statuses = new Map<string, StatusEvent>();
 let focused: string | null = null;
 let confirmingRemove: string | null = null;
 let errorTimer: number | undefined;
+let settings: Settings = { notifications: true };
 
 function showError(msg: string) {
   errorEl.textContent = msg;
@@ -53,6 +59,28 @@ function button(label: string, title: string, onClick: () => void, cls = "") {
   if (cls) b.className = cls;
   b.addEventListener("click", onClick);
   return b;
+}
+
+/** Próximo nível de zoom na direção `dir` (-1 ou +1). */
+function stepZoom(current: number, dir: -1 | 1): number {
+  if (dir > 0) return ZOOM_STEPS.find((z) => z > current + 0.001) ?? ZOOM_STEPS.at(-1)!;
+  return [...ZOOM_STEPS].reverse().find((z) => z < current - 0.001) ?? ZOOM_STEPS[0];
+}
+
+async function setZoom(acc: Account, zoom: number) {
+  const applied = await call<number>("set_zoom", { id: acc.id, zoom });
+  if (applied !== undefined) {
+    acc.zoom = applied;
+    render();
+  }
+}
+
+function renderNotifyBtn() {
+  notifyBtn.textContent = settings.notifications ? "🔔" : "🔕";
+  notifyBtn.classList.toggle("off", !settings.notifications);
+  notifyBtn.title = settings.notifications
+    ? "Notificações ligadas: avisa quando uma conta fica fora do ar. Clique para desligar."
+    : "Notificações desligadas. Clique para ligar.";
 }
 
 async function setFocus(id: string | null) {
@@ -95,6 +123,19 @@ function render() {
 
       const reloadBtn = button("↻", "Recarregar", () => call("reload_account", { id: acc.id }));
 
+      const zoom = acc.zoom ?? 1;
+      const zoomEl = document.createElement("span");
+      zoomEl.className = "zoom";
+      const level = button(`${Math.round(zoom * 100)}%`, "Zoom da página (clique para voltar a 100%)", () =>
+        setZoom(acc, 1),
+      );
+      level.classList.add("level");
+      zoomEl.append(
+        button("−", "Diminuir zoom", () => setZoom(acc, stepZoom(zoom, -1))),
+        level,
+        button("+", "Aumentar zoom", () => setZoom(acc, stepZoom(zoom, 1))),
+      );
+
       const removing = confirmingRemove === acc.id;
       const removeBtn = button(
         removing ? "Remover?" : "✕",
@@ -114,15 +155,29 @@ function render() {
           confirmingRemove = null;
           await call("remove_account", { id: acc.id });
           if (focused === acc.id) focused = null;
-          await refresh();
+          await loadSettings();
+refresh();
         },
         removing ? "danger" : "",
       );
 
-      chip.append(dot, name, muteBtn, reloadBtn, removeBtn);
+      chip.append(dot, name, zoomEl, muteBtn, reloadBtn, removeBtn);
       return chip;
     }),
   );
+}
+
+notifyBtn.addEventListener("click", async () => {
+  const enabled = !settings.notifications;
+  if ((await call("set_notifications", { enabled })) !== undefined) {
+    settings.notifications = enabled;
+    renderNotifyBtn();
+  }
+});
+
+async function loadSettings() {
+  settings = (await call<Settings>("get_settings")) ?? settings;
+  renderNotifyBtn();
 }
 
 async function refresh() {
@@ -149,7 +204,8 @@ form.addEventListener("submit", async (e) => {
   if (!acc) return;
   form.hidden = true;
   focused = null;
-  await refresh();
+  await loadSettings();
+refresh();
 });
 
 form.addEventListener("keydown", (e) => {
@@ -166,4 +222,5 @@ listen<StatusEvent>("account-status", ({ payload }) => {
   render();
 });
 
+loadSettings();
 refresh();

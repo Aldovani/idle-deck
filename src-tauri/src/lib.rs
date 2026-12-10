@@ -7,6 +7,8 @@ use std::{
 
 use serde::{Deserialize, Serialize};
 use tauri_plugin_opener::OpenerExt;
+
+use monitor::Monitor;
 use tauri::{
     webview::{NewWindowResponse, WebviewBuilder},
     window::WindowBuilder,
@@ -15,6 +17,7 @@ use tauri::{
 };
 
 mod links;
+mod monitor;
 
 #[cfg(target_os = "linux")]
 mod linux;
@@ -42,6 +45,34 @@ pub struct Account {
     pub url: String,
     #[serde(default)]
     pub muted: bool,
+    /// Zoom da página (1.0 = 100%).
+    #[serde(default = "default_zoom")]
+    pub zoom: f64,
+}
+
+fn default_zoom() -> f64 {
+    1.0
+}
+
+/// Limites do zoom por conta.
+const ZOOM_MIN: f64 = 0.25;
+const ZOOM_MAX: f64 = 2.0;
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct Settings {
+    /// Notificações do sistema quando uma conta cai ou volta.
+    #[serde(default = "default_true")]
+    pub notifications: bool,
+}
+
+fn default_true() -> bool {
+    true
+}
+
+impl Default for Settings {
+    fn default() -> Self {
+        Self { notifications: true }
+    }
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -52,8 +83,10 @@ pub struct StatusEvent {
     pub detail: Option<String>,
 }
 
-struct AppState {
-    accounts: Mutex<Vec<Account>>,
+pub(crate) struct AppState {
+    pub(crate) accounts: Mutex<Vec<Account>>,
+    pub(crate) settings: Mutex<Settings>,
+    settings_file: PathBuf,
     /// Conta expandida ocupando a área toda (as outras continuam rodando).
     focused: Mutex<Option<String>>,
     store_file: PathBuf,
@@ -68,6 +101,11 @@ impl AppState {
         let tmp = self.store_file.with_extension("json.tmp");
         fs::write(&tmp, json).map_err(|e| e.to_string())?;
         fs::rename(&tmp, &self.store_file).map_err(|e| e.to_string())
+    }
+
+    fn save_settings(&self, settings: &Settings) -> Result<(), String> {
+        let json = serde_json::to_string_pretty(settings).map_err(|e| e.to_string())?;
+        fs::write(&self.settings_file, json).map_err(|e| e.to_string())
     }
 }
 
@@ -104,6 +142,9 @@ pub(crate) fn account_url(app: &AppHandle, id: &str) -> Option<String> {
 pub(crate) fn emit_status(app: &AppHandle, id: &str, status: &'static str, detail: Option<String>) {
     #[cfg(debug_assertions)]
     eprintln!("[idle-deck] conta {id}: {status} {}", detail.as_deref().unwrap_or(""));
+    if let Some(monitor) = app.try_state::<Monitor>() {
+        monitor.record(app, id, status, detail.as_deref());
+    }
     let _ = app.emit_to(
         "toolbar",
         "account-status",
@@ -210,6 +251,9 @@ fn spawn_account(app: &AppHandle, window: &Window, acc: &Account) -> Result<(), 
         .map_err(|e| e.to_string())?;
 
     platform::attach_watchdog(app.clone(), &webview, acc.id.clone(), acc.muted);
+    if (acc.zoom - 1.0).abs() > f64::EPSILON {
+        let _ = webview.set_zoom(acc.zoom);
+    }
 
     Ok(())
 }
@@ -323,6 +367,7 @@ async fn add_account(app: AppHandle, name: String, url: String) -> Result<Accoun
         },
         url: url.to_string(),
         muted: false,
+        zoom: 1.0,
     };
 
     let window = app.get_window("main").ok_or("janela principal não encontrada")?;
@@ -345,6 +390,7 @@ fn remove_account(app: AppHandle, id: String) -> Result<(), String> {
         accounts.retain(|a| a.id != id);
         state.save(&accounts)?;
     }
+    app.state::<Monitor>().forget(&id);
     if let Some(wv) = app.get_webview(&webview_label(&id)) {
         let _ = wv.close();
     }
@@ -405,6 +451,52 @@ fn set_muted(app: AppHandle, id: String, muted: bool) -> Result<(), String> {
 }
 
 #[tauri::command]
+fn set_zoom(app: AppHandle, id: String, zoom: f64) -> Result<f64, String> {
+    if !zoom.is_finite() {
+        return Err("zoom inválido".into());
+    }
+    let zoom = zoom.clamp(ZOOM_MIN, ZOOM_MAX);
+    let state = app.state::<AppState>();
+    {
+        let mut accounts = state.accounts.lock().unwrap();
+        let acc = accounts
+            .iter_mut()
+            .find(|a| a.id == id)
+            .ok_or("conta não encontrada")?;
+        acc.zoom = zoom;
+        state.save(&accounts)?;
+    }
+    if let Some(wv) = app.get_webview(&webview_label(&id)) {
+        wv.set_zoom(zoom).map_err(|e| e.to_string())?;
+    }
+    Ok(zoom)
+}
+
+#[tauri::command]
+fn get_settings(state: State<'_, AppState>) -> Settings {
+    state.settings.lock().unwrap().clone()
+}
+
+#[tauri::command]
+fn set_notifications(app: AppHandle, enabled: bool) -> Result<(), String> {
+    let state = app.state::<AppState>();
+    {
+        let mut settings = state.settings.lock().unwrap();
+        settings.notifications = enabled;
+        state.save_settings(&settings)?;
+    }
+    if enabled {
+        // Confirma na hora que as notificações chegam (e pede permissão no macOS).
+        monitor::notify(
+            &app,
+            "Notificações ativadas",
+            "O Idle Deck vai avisar quando uma conta ficar fora do ar.",
+        );
+    }
+    Ok(())
+}
+
+#[tauri::command]
 fn set_focus_account(app: AppHandle, id: Option<String>) {
     *app.state::<AppState>().focused.lock().unwrap() = id;
     relayout(&app);
@@ -416,13 +508,17 @@ fn set_focus_account(app: AppHandle, id: Option<String>) {
 pub fn run() {
     tauri::Builder::default()
         .plugin(tauri_plugin_opener::init())
+        .plugin(tauri_plugin_notification::init())
         .invoke_handler(tauri::generate_handler![
             list_accounts,
             add_account,
             remove_account,
             reload_account,
             set_muted,
-            set_focus_account
+            set_focus_account,
+            set_zoom,
+            get_settings,
+            set_notifications
         ])
         .setup(|app| {
             let config_dir = app.path().app_config_dir()?;
@@ -431,6 +527,11 @@ pub fn run() {
             let sessions_dir = data_dir.join("sessions");
             fs::create_dir_all(&sessions_dir)?;
             let store_file = config_dir.join("accounts.json");
+            let settings_file = config_dir.join("settings.json");
+            let settings: Settings = fs::read_to_string(&settings_file)
+                .ok()
+                .and_then(|s| serde_json::from_str(&s).ok())
+                .unwrap_or_default();
             let accounts: Vec<Account> = fs::read_to_string(&store_file)
                 .ok()
                 .and_then(|s| serde_json::from_str(&s).ok())
@@ -439,8 +540,12 @@ pub fn run() {
             #[cfg(target_os = "macos")]
             mac::prevent_app_nap();
 
+            app.manage(Monitor::default());
+            monitor::start(app.handle().clone());
             app.manage(AppState {
                 accounts: Mutex::new(accounts.clone()),
+                settings: Mutex::new(settings),
+                settings_file,
                 focused: Mutex::new(None),
                 store_file,
                 sessions_dir,
