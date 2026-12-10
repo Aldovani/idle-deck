@@ -23,6 +23,7 @@ use tauri::{
 mod atalhos;
 mod atualizacao;
 mod backup;
+mod celular;
 mod historico;
 mod jogo;
 mod layout;
@@ -118,6 +119,9 @@ pub struct Settings {
     /// Layout da área das contas (ver `layout::NAMES`).
     #[serde(default = "default_layout")]
     pub layout: String,
+    /// Link para mandar os avisos ao celular (Discord, Slack, Telegram ou ntfy); "" = não manda.
+    #[serde(default)]
+    pub celular: String,
 }
 
 fn default_layout() -> String {
@@ -134,6 +138,7 @@ impl Default for Settings {
             notifications: true,
             tray_hint_shown: false,
             layout: default_layout(),
+            celular: String::new(),
         }
     }
 }
@@ -855,15 +860,20 @@ fn reorder_accounts(app: AppHandle, ids: Vec<String>) -> Result<(), String> {
     Ok(())
 }
 
+/// Salva onde avisar: notificações no computador e o link do celular.
 #[tauri::command]
-fn set_notifications(app: AppHandle, enabled: bool) -> Result<(), String> {
+fn set_avisos(app: AppHandle, notifications: bool, celular: String) -> Result<(), String> {
+    celular::parse(&celular)?;
     let state = app.state::<AppState>();
-    {
+    let ligou = {
         let mut settings = state.settings.lock().unwrap();
-        settings.notifications = enabled;
+        let ligou = notifications && !settings.notifications;
+        settings.notifications = notifications;
+        settings.celular = celular.trim().to_string();
         state.save_settings(&settings)?;
-    }
-    if enabled {
+        ligou
+    };
+    if ligou {
         // Confirma na hora que as notificações chegam (e pede permissão no macOS).
         monitor::notify(
             &app,
@@ -872,6 +882,12 @@ fn set_notifications(app: AppHandle, enabled: bool) -> Result<(), String> {
         );
     }
     Ok(())
+}
+
+/// Manda uma mensagem de teste para o link do celular (antes de salvar).
+#[tauri::command]
+async fn testar_celular(celular: String) -> Result<(), String> {
+    celular::testar(&celular).await
 }
 
 #[tauri::command]
@@ -918,7 +934,8 @@ pub fn run() {
             quedas_24h,
             importar_contas,
             exportar_contas,
-            set_notifications,
+            set_avisos,
+            testar_celular,
             set_layout,
             set_paused,
             reorder_accounts

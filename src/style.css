@@ -222,3 +222,19 @@ button.danger { color: var(--bad); }
 .chip .usage.busy { color: var(--warn); }
 .empty .importar { color: var(--muted); }
 .empty .importar button { color: var(--accent); padding: 0; text-decoration: underline; background: none; }
+/* Painel de avisos (🔔). */
+.campo.largo { grid-column: span 2; }
+@media (max-width: 620px) { .campo.largo { grid-column: auto; } }
+.campo.largo input { flex: 1; min-width: 0; }
+.check { display: flex; align-items: center; gap: 8px; cursor: pointer; }
+.check input { accent-color: var(--accent); width: 16px; height: 16px; margin: 0; }
+.resultado { font-size: 12px; color: var(--muted); }
+.resultado[hidden] { display: none; }
+.resultado.ok { color: var(--ok, #4caf50); }
+.resultado.erro { color: var(--bad); }
+.ajuda { font-size: 12px; color: var(--muted); }
+.ajuda summary { cursor: pointer; width: max-content; }
+.ajuda ul { margin: 6px 0; padding-left: 18px; }
+.ajuda li { margin: 3px 0; }
+.ajuda p { margin: 0; }
+.ajuda code { color: var(--text); user-select: all; }

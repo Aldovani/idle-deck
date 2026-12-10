@@ -114,6 +114,52 @@
       </div>
     </form>
 
+    <!-- Avisos (🔔): no computador e no celular. -->
+    <form class="edit-panel" id="avisos-form" hidden>
+      <div class="campos">
+        <div class="campo">
+          <span class="rotulo">Neste computador</span>
+          <label class="check">
+            <input type="checkbox" id="avisos-pc" />
+            notificação do sistema quando uma conta cai, volta ou precisa de você
+          </label>
+        </div>
+        <div class="campo largo">
+          <span class="rotulo">No celular (opcional)</span>
+          <div class="linha">
+            <input id="avisos-celular" placeholder="Cole aqui o link do ntfy, Discord ou Telegram" spellcheck="false" />
+            <button type="button" id="avisos-testar">Testar</button>
+          </div>
+          <span class="resultado" id="avisos-resultado" hidden></span>
+        </div>
+      </div>
+      <details class="ajuda">
+        <summary>Como pegar o link</summary>
+        <ul>
+          <li>
+            <strong>ntfy</strong> (o mais simples): instale o app ntfy no celular, toque em + e
+            inscreva-se num tópico com um nome difícil de adivinhar. Cole
+            <code>https://ntfy.sh/</code> + o nome do tópico.
+          </li>
+          <li>
+            <strong>Discord</strong>: no canal, Editar canal › Integrações › Webhooks › Novo webhook ›
+            Copiar URL do webhook.
+          </li>
+          <li>
+            <strong>Telegram</strong>: crie um bot com o @BotFather e mande uma mensagem para ele. O seu id
+            aparece em <code>"chat":{"id":…</code> ao abrir
+            <code>https://api.telegram.org/bot&lt;token&gt;/getUpdates</code> no navegador. Cole
+            <code>https://api.telegram.org/bot&lt;token&gt;/sendMessage?chat_id=&lt;seu id&gt;</code>.
+          </li>
+        </ul>
+        <p>Quem tiver o link consegue mandar mensagens para você: não compartilhe.</p>
+      </details>
+      <div class="edit-actions">
+        <button type="submit" class="primary">Salvar</button>
+        <button type="button" id="avisos-cancel">Cancelar</button>
+      </div>
+    </form>
+
     <p class="error" id="error" hidden></p>
 
     <main class="empty" id="empty" hidden>

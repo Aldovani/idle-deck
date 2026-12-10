@@ -7,6 +7,7 @@
 //! - 3 quedas (crash/travamento) em 10 minutos -> aviso de queda repetida (no máximo 1 a cada 30 min)
 //!
 //! Clicar num aviso de conta mostra a janela com aquela conta expandida.
+//! Os avisos de conta também vão para o celular, se houver link (`celular.rs`).
 
 use std::{
     collections::{HashMap, VecDeque},
@@ -179,13 +180,18 @@ impl Monitor {
     }
 }
 
-/// Envia os avisos (fora do lock do monitor), se as notificações estiverem ligadas.
+/// Envia os avisos (fora do lock do monitor): no computador, se as notificações
+/// estiverem ligadas, e no celular, se houver link.
 fn send(app: &AppHandle, alerts: Vec<Alert>) {
     if alerts.is_empty() {
         return;
     }
     let state = app.state::<AppState>();
-    if !state.settings.lock().unwrap().notifications {
+    let (no_pc, no_celular) = {
+        let s = state.settings.lock().unwrap();
+        (s.notifications, !s.celular.is_empty())
+    };
+    if !no_pc && !no_celular {
         return;
     }
     for (id, title, body) in alerts {
@@ -197,7 +203,13 @@ fn send(app: &AppHandle, alerts: Vec<Alert>) {
             .find(|a| a.id == id)
             .map(|a| a.name.clone());
         let Some(name) = name else { continue }; // conta removida
-        notify_conta(app, Some(&id), &title.replace("{name}", &name), &body);
+        let title = title.replace("{name}", &name);
+        if no_pc {
+            notify_conta(app, Some(&id), &title, &body);
+        }
+        if no_celular {
+            crate::celular::enviar(app, &title, &body);
+        }
     }
 }
 

@@ -1705,6 +1705,8 @@ dependencies = [
  "objc2-foundation",
  "objc2-web-kit",
  "psl",
+ "reqwest",
+ "rustls",
  "serde",
  "serde_json",
  "tauri",

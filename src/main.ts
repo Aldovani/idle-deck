@@ -16,7 +16,7 @@ type Account = {
   /** Pausa programada: "" ou "23:00-07:00". */
   pause_at: string;
 };
-type Settings = { notifications: boolean; layout: string };
+type Settings = { notifications: boolean; layout: string; celular: string };
 
 /** Níveis de zoom oferecidos pelos botões − e +. */
 const ZOOM_STEPS = [0.25, 0.33, 0.5, 0.67, 0.75, 0.8, 0.9, 1, 1.1, 1.25, 1.5, 1.75, 2];
@@ -69,6 +69,11 @@ const editTitle = $<HTMLSpanElement>("edit-title");
 const editQuedas = $<HTMLOListElement>("edit-quedas");
 const barEl = document.querySelector<HTMLElement>(".bar")!;
 const notifyBtn = $<HTMLButtonElement>("notify-btn");
+const avisosForm = $<HTMLFormElement>("avisos-form");
+const avisosPc = $<HTMLInputElement>("avisos-pc");
+const avisosCelular = $<HTMLInputElement>("avisos-celular");
+const avisosTestar = $<HTMLButtonElement>("avisos-testar");
+const avisosResultado = $<HTMLSpanElement>("avisos-resultado");
 const muteAllBtn = $<HTMLButtonElement>("mute-all-btn");
 const reloadAllBtn = $<HTMLButtonElement>("reload-all-btn");
 const updateBtn = $<HTMLButtonElement>("update-btn");
@@ -82,9 +87,11 @@ const usage = new Map<string, Usage>();
 let focused: string | null = null;
 let confirmingRemove: string | null = null;
 let errorTimer: number | undefined;
-let settings: Settings = { notifications: true, layout: "auto" };
+let settings: Settings = { notifications: true, layout: "auto", celular: "" };
 /** Conta sendo editada no formulário da barra. */
 let editing: Account | null = null;
+/** Painel de avisos (🔔) aberto. */
+let avisosOpen = false;
 
 function showError(msg: string) {
   errorEl.textContent = "⚠ " + msg;
@@ -129,11 +136,13 @@ async function setZoom(acc: Account, zoom: number) {
 }
 
 function renderNotifyBtn() {
-  notifyBtn.textContent = settings.notifications ? "🔔" : "🔕";
-  notifyBtn.classList.toggle("off", !settings.notifications);
-  notifyBtn.title = settings.notifications
-    ? "Notificações ligadas: avisa quando uma conta fica fora do ar. Clique para desligar."
-    : "Notificações desligadas. Clique para ligar.";
+  const celular = settings.celular !== "";
+  notifyBtn.textContent = (settings.notifications ? "🔔" : "🔕") + (celular ? "📱" : "");
+  notifyBtn.classList.toggle("off", !settings.notifications && !celular);
+  notifyBtn.title =
+    (settings.notifications ? "Notificações ligadas neste computador" : "Notificações desligadas neste computador") +
+    (celular ? "\nAvisos também no celular" : "") +
+    "\nClique para configurar os avisos";
 }
 
 async function setFocus(id: string | null) {
@@ -223,6 +232,7 @@ async function loadHistorico(acc: Account) {
 
 function openEditor(acc: Account) {
   form.hidden = true;
+  avisosOpen = false;
   editing = acc;
   editName.value = acc.name;
   editReload.value = String(acc.reload_hours ?? 0);
@@ -247,7 +257,8 @@ function openEditor(acc: Account) {
 /** Com o painel de edição aberto, a barra cresce até caber o painel. */
 let barHeight: number | null = null;
 function syncBarHeight() {
-  const h = editing ? barEl.offsetHeight + editForm.offsetHeight : null;
+  const panel = editing ? editForm : avisosOpen ? avisosForm : null;
+  const h = panel ? barEl.offsetHeight + panel.offsetHeight : null;
   if (h === barHeight) return;
   barHeight = h;
   call("set_toolbar_height", { height: h });
@@ -335,10 +346,13 @@ function render() {
   // Durante o arraste o DOM dos chips não pode ser refeito; endDrag renderiza.
   if (drag?.moved) return;
   editForm.hidden = editing === null;
-  editTitle.hidden = editing === null;
+  avisosForm.hidden = !avisosOpen;
+  editTitle.hidden = editing === null && !avisosOpen;
   if (editing) editTitle.textContent = `Editar “${editing.name}”`;
+  else if (avisosOpen) editTitle.textContent = "Avisos";
   syncBarHeight();
-  const busy = !form.hidden || editing !== null;
+  const busy = !form.hidden || editing !== null || avisosOpen;
+  notifyBtn.hidden = busy;
   chipsEl.hidden = busy;
   addBtn.hidden = busy;
   gridBtn.hidden = busy || focused === null;
@@ -501,13 +515,64 @@ function renderUsage() {
   }
 }
 
-notifyBtn.addEventListener("click", async () => {
-  const enabled = !settings.notifications;
-  if ((await call("set_notifications", { enabled })) !== undefined) {
-    settings.notifications = enabled;
-    renderNotifyBtn();
+// ------------------------------------------------------------ avisos (🔔)
+
+function resultado(msg: string, cls: "" | "ok" | "erro") {
+  avisosResultado.textContent = msg;
+  avisosResultado.className = "resultado " + cls;
+  avisosResultado.hidden = msg === "";
+  syncBarHeight();
+}
+
+function closeAvisos() {
+  avisosOpen = false;
+  render();
+}
+
+notifyBtn.addEventListener("click", () => {
+  form.hidden = true;
+  editing = null;
+  avisosOpen = true;
+  avisosPc.checked = settings.notifications;
+  avisosCelular.value = settings.celular;
+  resultado("", "");
+  render();
+  avisosCelular.focus();
+});
+
+avisosTestar.addEventListener("click", async () => {
+  avisosTestar.disabled = true;
+  resultado("Mandando uma mensagem de teste…", "");
+  try {
+    await invoke("testar_celular", { celular: avisosCelular.value });
+    resultado("✓ Mandei uma mensagem de teste. Se chegou no celular, é só salvar.", "ok");
+  } catch (e) {
+    resultado(String(e), "erro");
+  } finally {
+    avisosTestar.disabled = false;
   }
 });
+
+avisosForm.addEventListener("submit", async (e) => {
+  e.preventDefault();
+  const novo = { notifications: avisosPc.checked, celular: avisosCelular.value.trim() };
+  try {
+    await invoke("set_avisos", novo);
+  } catch (err) {
+    resultado(String(err), "erro");
+    return;
+  }
+  settings = { ...settings, ...novo };
+  renderNotifyBtn();
+  closeAvisos();
+});
+
+$<HTMLButtonElement>("avisos-cancel").addEventListener("click", closeAvisos);
+avisosForm.addEventListener("keydown", (e) => {
+  if (e.key === "Escape") closeAvisos();
+});
+// A ajuda abre e fecha: a barra acompanha.
+avisosForm.querySelector("details")!.addEventListener("toggle", syncBarHeight);
 
 async function loadSettings() {
   settings = (await call<Settings>("get_settings")) ?? settings;
@@ -528,6 +593,7 @@ async function refresh() {
 
 addBtn.addEventListener("click", () => {
   editing = null;
+  avisosOpen = false;
   form.hidden = false;
   nameInput.value = "";
   urlInput.value = accounts.at(-1)?.url ?? "";
