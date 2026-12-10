@@ -20,48 +20,7 @@
         <button type="button" id="add-cancel">Cancelar</button>
       </form>
 
-      <form class="add-form" id="edit-form" hidden>
-        <span class="form-title">Editar conta</span>
-        <input id="edit-name" placeholder="Nome" maxlength="40" required />
-        <label class="field" title="Recarregar a página de tempos em tempos (o jogo não acumula memória)">
-          <select id="edit-reload">
-            <option value="0">sem recarga programada</option>
-            <option value="1">recarregar a cada 1 h</option>
-            <option value="2">recarregar a cada 2 h</option>
-            <option value="3">recarregar a cada 3 h</option>
-            <option value="4">recarregar a cada 4 h</option>
-            <option value="6">recarregar a cada 6 h</option>
-            <option value="8">recarregar a cada 8 h</option>
-            <option value="12">recarregar a cada 12 h</option>
-            <option value="24">recarregar a cada 24 h</option>
-          </select>
-        </label>
-        <label class="field" title="Quando a conta é aberta em outro aparelho, ela fica parada aqui. Escolha se ela deve voltar sozinha (isso derruba o outro aparelho).">
-          <select id="edit-retake">
-            <option value="">se tomada: esperar o ↻</option>
-            <option value="1h">se tomada: voltar em 1 h</option>
-            <option value="2h">se tomada: voltar em 2 h</option>
-            <option value="4h">se tomada: voltar em 4 h</option>
-            <option value="8h">se tomada: voltar em 8 h</option>
-            <option value="12h">se tomada: voltar em 12 h</option>
-            <option value="at">se tomada: voltar às…</option>
-          </select>
-          <input type="time" id="edit-retake-at" hidden />
-        </label>
-        <label class="field" id="edit-mem-field" hidden title="Jogos idle acumulam memória com as horas. Recarregar a página devolve tudo (no máximo uma vez a cada 10 minutos).">
-          <select id="edit-mem">
-            <option value="0">sem limite de memória</option>
-            <option value="500">recarregar acima de 500 MB</option>
-            <option value="1024">recarregar acima de 1 GB</option>
-            <option value="1536">recarregar acima de 1,5 GB</option>
-            <option value="2048">recarregar acima de 2 GB</option>
-            <option value="3072">recarregar acima de 3 GB</option>
-            <option value="4096">recarregar acima de 4 GB</option>
-          </select>
-        </label>
-        <button type="submit" class="primary">Salvar</button>
-        <button type="button" id="edit-cancel">Cancelar</button>
-      </form>
+      <span class="form-title" id="edit-title" hidden></span>
 
       <div class="actions">
         <select id="layout-sel" title="Arrumação das contas na janela">
@@ -81,6 +40,75 @@
         <button id="add-btn" class="primary">+ Conta</button>
       </div>
     </header>
+
+    <!-- Painel de edição: a barra cresce enquanto ele está aberto. -->
+    <form class="edit-panel" id="edit-form" hidden>
+      <div class="campos">
+        <div class="campo">
+          <span class="rotulo">Nome</span>
+          <input id="edit-name" placeholder="Nome" maxlength="40" required />
+        </div>
+        <div class="campo" title="Recarregar a página de tempos em tempos (jogos idle ficam lentos depois de muitas horas)">
+          <span class="rotulo">Recarga programada</span>
+          <select id="edit-reload">
+            <option value="0">desligada</option>
+            <option value="1">a cada 1 hora</option>
+            <option value="2">a cada 2 horas</option>
+            <option value="3">a cada 3 horas</option>
+            <option value="4">a cada 4 horas</option>
+            <option value="6">a cada 6 horas</option>
+            <option value="8">a cada 8 horas</option>
+            <option value="12">a cada 12 horas</option>
+            <option value="24">a cada 24 horas</option>
+          </select>
+        </div>
+        <div class="campo" id="edit-mem-field" hidden title="Jogos idle acumulam memória com as horas. Reiniciar a página devolve tudo (no máximo uma vez a cada 10 minutos).">
+          <span class="rotulo">Limite de memória</span>
+          <select id="edit-mem">
+            <option value="0">sem limite</option>
+            <option value="500">recarregar acima de 500 MB</option>
+            <option value="1024">recarregar acima de 1 GB</option>
+            <option value="1536">recarregar acima de 1,5 GB</option>
+            <option value="2048">recarregar acima de 2 GB</option>
+            <option value="3072">recarregar acima de 3 GB</option>
+            <option value="4096">recarregar acima de 4 GB</option>
+          </select>
+        </div>
+        <div class="campo" title="Quando a conta é aberta em outro aparelho, ela fica parada aqui. Voltar sozinha derruba o outro aparelho.">
+          <span class="rotulo">Se for aberta em outro lugar</span>
+          <div class="linha">
+            <select id="edit-retake">
+              <option value="">esperar o ↻</option>
+              <option value="1h">voltar em 1 hora</option>
+              <option value="2h">voltar em 2 horas</option>
+              <option value="4h">voltar em 4 horas</option>
+              <option value="8h">voltar em 8 horas</option>
+              <option value="12h">voltar em 12 horas</option>
+              <option value="at">voltar às…</option>
+            </select>
+            <input type="time" id="edit-retake-at" hidden />
+          </div>
+        </div>
+        <div class="campo" title="A conta dorme (página fechada, sem gastar memória) nesse horário e acorda sozinha no fim. Acordar na mão vale até o próximo horário.">
+          <span class="rotulo">Pausa programada</span>
+          <div class="linha">
+            <select id="edit-pause">
+              <option value="">desligada</option>
+              <option value="on">dormir das</option>
+            </select>
+            <span class="pause-times" id="edit-pause-times" hidden>
+              <input type="time" id="edit-pause-de" />
+              <span class="rotulo">às</span>
+              <input type="time" id="edit-pause-ate" />
+            </span>
+          </div>
+        </div>
+      </div>
+      <div class="edit-actions">
+        <button type="submit" class="primary">Salvar</button>
+        <button type="button" id="edit-cancel">Cancelar</button>
+      </div>
+    </form>
 
     <p class="error" id="error" hidden></p>
 
