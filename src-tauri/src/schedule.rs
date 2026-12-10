@@ -21,7 +21,7 @@ const CHECK_EVERY: Duration = Duration::from_secs(30);
 
 /// Duração de "1 hora". Em desenvolvimento dá para encurtar com
 /// `IDLE_DECK_HOUR_SECS` (para testar sem esperar horas).
-fn hour() -> Duration {
+pub(crate) fn hour() -> Duration {
     #[cfg(debug_assertions)]
     if let Some(secs) = std::env::var("IDLE_DECK_HOUR_SECS")
         .ok()

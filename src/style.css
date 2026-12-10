@@ -72,6 +72,7 @@ html, body {
   cursor: pointer;
 }
 .actions select[hidden] { display: none; }
+.chips[hidden] { display: none; }
 .chip .name { max-width: 160px; overflow: hidden; text-overflow: ellipsis; cursor: pointer; }
 
 .dot { width: 8px; height: 8px; border-radius: 50%; background: var(--muted); flex: none; }
@@ -156,7 +157,13 @@ button.danger { color: var(--bad); }
 
 .form-title { align-self: center; color: var(--muted); white-space: nowrap; }
 .field { display: flex; align-items: center; gap: 6px; color: var(--muted); white-space: nowrap; }
-#edit-name { width: 200px; }
+#edit-name { width: 200px; min-width: 90px; flex-shrink: 1; }
+#edit-form { min-width: 0; overflow-x: auto; scrollbar-width: thin; }
+#edit-form > * { flex-shrink: 0; }
+#edit-form > #edit-name { flex-shrink: 1; }
+@media (max-width: 1100px) {
+  .form-title { display: none; }
+}
 .chip .timer { color: var(--muted); font-size: 11px; margin-left: 2px; }
 .chip .usage {
   color: var(--muted);
@@ -166,3 +173,4 @@ button.danger { color: var(--bad); }
   margin-left: 2px;
 }
 .chip .usage.busy { color: var(--warn); }
+#edit-retake-at { color-scheme: dark; }

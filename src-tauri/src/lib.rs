@@ -27,6 +27,7 @@ mod jogo;
 mod layout;
 mod links;
 mod monitor;
+mod retomar;
 mod schedule;
 mod tray;
 #[cfg(target_os = "linux")]
@@ -67,6 +68,9 @@ pub struct Account {
     /// Pausada: a página fica fechada (sem gastar memória nem CPU); o login continua salvo.
     #[serde(default)]
     pub paused: bool,
+    /// Retomar sozinha quando aberta em outro lugar: "", "4h" ou "23:30" (ver `retomar.rs`).
+    #[serde(default)]
+    pub retake: String,
 }
 
 fn default_zoom() -> f64 {
@@ -462,6 +466,7 @@ async fn add_account(app: AppHandle, name: String, url: String) -> Result<Accoun
         zoom: 1.0,
         reload_hours: 0,
         paused: false,
+        retake: String::new(),
     };
 
     let window = app.get_window("main").ok_or("janela principal não encontrada")?;
@@ -646,6 +651,7 @@ fn update_account(
     id: String,
     name: String,
     reload_hours: u32,
+    retake: String,
 ) -> Result<Account, String> {
     let name = name.trim();
     if name.is_empty() {
@@ -654,6 +660,7 @@ fn update_account(
     if !schedule::ALLOWED_HOURS.contains(&reload_hours) {
         return Err("Intervalo de recarga inválido".into());
     }
+    let retake = retomar::texto(retomar::parse(&retake).ok_or("Horário para retomar inválido")?);
     let state = app.state::<AppState>();
     let updated = {
         let mut accounts = state.accounts.lock().unwrap();
@@ -664,6 +671,7 @@ fn update_account(
         let schedule_changed = acc.reload_hours != reload_hours;
         acc.name = name.chars().take(40).collect();
         acc.reload_hours = reload_hours;
+        acc.retake = retake;
         let updated = acc.clone();
         state.save(&accounts)?;
         if schedule_changed {
