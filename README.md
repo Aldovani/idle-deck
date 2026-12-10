@@ -8,7 +8,7 @@ Navegador multi-conta para jogos idle, para Linux, Windows e macOS (Tauri 2).
 - **Pausar contas**: o botão ⏸ fecha a página da conta e libera a memória e a CPU que ela usava; o login continua salvo. O ▶ abre de novo. Contas pausadas continuam pausadas ao reabrir o app.
 - **Memória e CPU por conta** (Linux): cada conta mostra quanto gasta (ex.: `320 MB · 4%`), atualizado a cada 5 s; a dica traz o total de todas. CPU acima de 50% de um núcleo fica em amarelo.
 - **Zoom por conta**: botões − / + em cada conta (25% a 200%), salvo junto com a conta. Útil para caber jogos de tamanho fixo na grade.
-- **Notificações**: aviso do sistema quando uma conta fica mais de 2 minutos fora do ar, quando volta, e quando cai 3 vezes em 10 minutos. Liga/desliga pelo sino 🔔 na barra.
+- **Notificações**: aviso do sistema quando uma conta fica mais de 2 minutos fora do ar, quando volta, e quando cai 3 vezes em 10 minutos. Clicar no aviso abre a janela com aquela conta expandida. Liga/desliga pelo sino 🔔 na barra.
 - **Recarga programada**: cada conta pode recarregar sozinha a cada 1–24 horas (botão ⚙ da conta), para o jogo não ficar lento depois de muitas horas aberto. O ⚙ também renomeia a conta.
 - **Bandeja do sistema**: fechar a janela deixa o app rodando na bandeja (as contas continuam ativas). Menu: mostrar, recarregar todas as contas, abrir com o sistema, sair.
 - **Abrir com o sistema**: opção no menu da bandeja. Ao iniciar com o sistema, o app vai direto para a bandeja.
