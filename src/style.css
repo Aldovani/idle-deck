@@ -42,9 +42,14 @@ html, body {
   display: flex;
   gap: 6px;
   overflow-x: auto;
-  scrollbar-width: thin;
   min-width: 0;
 }
+/* Barra de rolagem própria, abaixo dos chips: a sobreposta do GTK cobre a metade
+   de baixo dos chips e engole os cliques nos botões. */
+.chips::-webkit-scrollbar { height: 4px; }
+.chips::-webkit-scrollbar-track { background: transparent; }
+.chips::-webkit-scrollbar-thumb { background: #3a3f4c; border-radius: 2px; }
+.chips::-webkit-scrollbar-thumb:hover { background: var(--muted); }
 
 .chip {
   display: flex;
@@ -157,6 +162,7 @@ button.danger { color: var(--bad); }
 
 .form-title { align-self: center; color: var(--muted); white-space: nowrap; }
 .field { display: flex; align-items: center; gap: 6px; color: var(--muted); white-space: nowrap; }
+.field[hidden] { display: none; }
 #edit-name { width: 200px; min-width: 90px; flex-shrink: 1; }
 #edit-form { min-width: 0; overflow-x: auto; scrollbar-width: thin; }
 #edit-form > * { flex-shrink: 0; }
@@ -171,6 +177,10 @@ button.danger { color: var(--bad); }
   font-variant-numeric: tabular-nums;
   white-space: nowrap;
   margin-left: 2px;
+  /* Largura fixa: os números mudam a cada 5 s e os botões não podem pular. */
+  display: inline-block;
+  min-width: 12ch;
 }
+.chip .usage[hidden] { display: none; }
 .chip .usage.busy { color: var(--warn); }
 #edit-retake-at { color-scheme: dark; }

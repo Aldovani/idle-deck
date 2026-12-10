@@ -16,19 +16,11 @@ use std::path::PathBuf;
 use std::thread;
 use std::time::{Duration, Instant};
 
-use serde::Serialize;
 use tauri::{AppHandle, Emitter};
 
-const EVERY: Duration = Duration::from_secs(5);
+use crate::memoria::Uso;
 
-#[derive(Clone, Serialize, Debug, PartialEq)]
-pub struct Uso {
-    pub id: String,
-    /// Memória em bytes.
-    pub mem: u64,
-    /// Porcentagem de um núcleo; `None` na primeira leitura.
-    pub cpu: Option<f32>,
-}
+const EVERY: Duration = Duration::from_secs(5);
 
 /// Campos de `/proc/<pid>/stat` que interessam.
 #[derive(Debug, PartialEq)]
@@ -203,6 +195,7 @@ pub fn start(app: AppHandle, sessions: PathBuf) {
         let mut a = Amostrador::new(sessions);
         loop {
             let usos = a.amostrar();
+            crate::memoria::verificar(&app, &usos);
             let _ = app.emit("account-usage", usos);
             thread::sleep(EVERY);
         }

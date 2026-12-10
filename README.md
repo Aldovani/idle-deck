@@ -7,6 +7,7 @@ Navegador multi-conta para jogos idle, para Linux, Windows e macOS (Tauri 2).
 - **Roda minimizado**: um script injetado faz a página sempre se declarar visível e com foco, e mantém o `requestAnimationFrame` rodando.
 - **Pausar contas**: o botão ⏸ fecha a página da conta e libera a memória e a CPU que ela usava; o login continua salvo. O ▶ abre de novo. Contas pausadas continuam pausadas ao reabrir o app.
 - **Memória e CPU por conta** (Linux): cada conta mostra quanto gasta (ex.: `320 MB · 4%`), atualizado a cada 5 s; a dica traz o total de todas. CPU acima de 50% de um núcleo fica em amarelo.
+- **Recarga por memória** (Linux): no ⚙ da conta, recarregar quando a página passar de 500 MB a 4 GB. Reinicia o processo da página (uma recarga simples não devolve a memória), só depois de 15 s acima do limite e no máximo uma vez a cada 10 min.
 - **Zoom por conta**: botões − / + em cada conta (25% a 200%), salvo junto com a conta. Útil para caber jogos de tamanho fixo na grade.
 - **Notificações**: aviso do sistema quando uma conta fica mais de 2 minutos fora do ar, quando volta, e quando cai 3 vezes em 10 minutos. Clicar no aviso abre a janela com aquela conta expandida. Liga/desliga pelo sino 🔔 na barra.
 - **Recarga programada**: cada conta pode recarregar sozinha a cada 1–24 horas (botão ⚙ da conta), para o jogo não ficar lento depois de muitas horas aberto. O ⚙ também renomeia a conta.
@@ -121,6 +122,7 @@ Remover uma conta pelo app apaga também a sessão dela.
 | `src-tauri/src/atalhos.rs`, `atalhos.js` | Atalhos de teclado, inclusive com o foco dentro do jogo (com testes) |
 | `src-tauri/src/atualizacao.rs` | Atualização automática pelos releases do GitHub |
 | `src-tauri/src/layout.rs` | Posição das contas em cada arrumação (com testes) |
+| `src-tauri/src/memoria.rs` | Recarga quando a conta passa do limite de memória (com testes) |
 | `src-tauri/src/uso.rs` | Memória e CPU de cada conta no Linux, pelos processos do WebKit (com testes) |
 | `src-tauri/src/backup.rs` | Backup e restauração automática do `accounts.json` (com testes) |
 | `src-tauri/src/tray.rs` | Ícone na bandeja, menu e abrir com o sistema |

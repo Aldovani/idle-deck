@@ -48,6 +48,17 @@
           </select>
           <input type="time" id="edit-retake-at" hidden />
         </label>
+        <label class="field" id="edit-mem-field" hidden title="Jogos idle acumulam memória com as horas. Recarregar a página devolve tudo (no máximo uma vez a cada 10 minutos).">
+          <select id="edit-mem">
+            <option value="0">sem limite de memória</option>
+            <option value="500">recarregar acima de 500 MB</option>
+            <option value="1024">recarregar acima de 1 GB</option>
+            <option value="1536">recarregar acima de 1,5 GB</option>
+            <option value="2048">recarregar acima de 2 GB</option>
+            <option value="3072">recarregar acima de 3 GB</option>
+            <option value="4096">recarregar acima de 4 GB</option>
+          </select>
+        </label>
         <button type="submit" class="primary">Salvar</button>
         <button type="button" id="edit-cancel">Cancelar</button>
       </form>

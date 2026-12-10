@@ -5,7 +5,14 @@
 //! - processo web morreu (crash / falta de memória) -> recarrega
 //! - processo web travado por ~60s -> encerra o processo e recarrega
 
-use std::{cell::Cell, cell::RefCell, rc::Rc, time::Duration};
+use std::{
+    cell::Cell,
+    cell::RefCell,
+    collections::HashSet,
+    rc::Rc,
+    sync::Mutex,
+    time::Duration,
+};
 
 use tauri::{AppHandle, Webview};
 use webkit2gtk::{
@@ -37,6 +44,20 @@ pub fn set_muted(webview: &Webview, muted: bool) {
 
 pub fn hard_reload(webview: &Webview) {
     let _ = webview.with_webview(|pw| pw.inner().reload_bypass_cache());
+}
+
+/// Contas cujo processo foi encerrado de propósito para liberar memória.
+static REINICIANDO: Mutex<Option<HashSet<String>>> = Mutex::new(None);
+
+/// Reinicia o processo da página (e recarrega). Diferente de recarregar, devolve
+/// toda a memória: numa recarga simples o processo continua com a da página antiga.
+pub fn restart_page(webview: &Webview, id: &str) {
+    REINICIANDO.lock().unwrap().get_or_insert_with(HashSet::new).insert(id.to_string());
+    let _ = webview.with_webview(|pw| pw.inner().terminate_web_process());
+}
+
+fn reiniciado_de_proposito(id: &str) -> bool {
+    REINICIANDO.lock().unwrap().as_mut().is_some_and(|s| s.remove(id))
 }
 
 /// Para a barra de controle: se o processo dela morrer, só recarrega.
@@ -154,6 +175,11 @@ pub fn attach_watchdog(app: AppHandle, webview: &Webview, id: String, muted: boo
             let (app, id) = (app.clone(), id.clone());
             let schedule = schedule.clone();
             wv.connect_web_process_terminated(move |wv, reason| {
+                if reason == WebProcessTerminationReason::TerminatedByApi && reiniciado_de_proposito(&id) {
+                    emit_status(&app, &id, "loading", Some("memória liberada, recarregando".into()));
+                    schedule(wv, Duration::ZERO, None);
+                    return;
+                }
                 let (status, why) = match reason {
                     WebProcessTerminationReason::ExceededMemoryLimit => {
                         ("crashed", "processo excedeu o limite de memória")
