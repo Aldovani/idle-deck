@@ -5,6 +5,8 @@
 //! - Conta parada esperando o jogador (aberta em outro lugar, login...) -> aviso
 //!   dizendo que precisa dele, em vez de "continua tentando"
 //! - 3 quedas (crash/travamento) em 10 minutos -> aviso de queda repetida (no máximo 1 a cada 30 min)
+//!
+//! Clicar num aviso de conta mostra a janela com aquela conta expandida.
 
 use std::{
     collections::{HashMap, VecDeque},
@@ -195,13 +197,60 @@ fn send(app: &AppHandle, alerts: Vec<Alert>) {
             .find(|a| a.id == id)
             .map(|a| a.name.clone());
         let Some(name) = name else { continue }; // conta removida
-        notify(app, &title.replace("{name}", &name), &body);
+        notify_conta(app, Some(&id), &title.replace("{name}", &name), &body);
     }
 }
 
+/// Campo da notificação com o id da conta (volta no clique).
+const CONTA: &str = "conta";
+
+/// Aviso do app (clicar mostra a janela).
 pub fn notify(app: &AppHandle, title: &str, body: &str) {
-    if let Err(e) = app.notification().builder().title(title).body(body).show() {
+    notify_conta(app, None, title, body);
+}
+
+/// Aviso sobre uma conta: clicar mostra a janela com a conta expandida.
+pub fn notify_conta(app: &AppHandle, conta: Option<&str>, title: &str, body: &str) {
+    let mut builder = app.notification().builder().title(title).body(body);
+    if let Some(id) = conta {
+        builder = builder.extra(CONTA, id);
+    }
+    if let Err(e) = builder.show() {
         eprintln!("[idle-deck] falha ao mostrar notificação: {e}");
+    }
+}
+
+/// Liga o clique nas notificações. Precisa vir antes do primeiro aviso: os
+/// mostrados antes disso não informam o clique.
+pub fn on_click(app: &AppHandle) {
+    let handle = app.clone();
+    let _ = app.notification().on_action(move |acao| {
+        if acao.action_id() != "tap" {
+            return;
+        }
+        let conta = acao
+            .notification()
+            .and_then(|n| n.extra().get(CONTA))
+            .and_then(|v| v.as_str())
+            .map(str::to_string);
+        let app = handle.clone();
+        // O aviso chega numa thread própria; janela e views se mexem na principal.
+        let _ = handle.run_on_main_thread(move || abrir(&app, conta));
+    });
+}
+
+fn abrir(app: &AppHandle, conta: Option<String>) {
+    crate::tray::show_main(app);
+    let Some(id) = conta else { return };
+    let ativa = app
+        .state::<AppState>()
+        .accounts
+        .lock()
+        .unwrap()
+        .iter()
+        .any(|a| a.id == id && !a.paused);
+    if ativa {
+        crate::atalhos::set_focus(app, Some(id));
     }
 }
 

@@ -855,6 +855,7 @@ pub fn run() {
             mac::prevent_app_nap();
 
             app.manage(LastStatus::default());
+            monitor::on_click(app.handle());
             app.manage(Monitor::default());
             app.manage(Scheduler::default());
             schedule::start(app.handle().clone());
