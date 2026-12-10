@@ -559,6 +559,8 @@ form.addEventListener("keydown", (e) => {
 
 gridBtn.addEventListener("click", () => setFocus(null));
 
+$<HTMLButtonElement>("import-btn").addEventListener("click", () => call("importar_contas"));
+
 muteAllBtn.addEventListener("click", async () => {
   const muted = !accounts.every((a) => a.muted);
   if ((await call("set_all_muted", { muted })) !== undefined) {

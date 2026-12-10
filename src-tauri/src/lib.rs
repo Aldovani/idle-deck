@@ -3,7 +3,7 @@ use std::{
     fs,
     path::PathBuf,
     sync::Mutex,
-    time::{Duration, SystemTime, UNIX_EPOCH},
+    time::Duration,
 };
 
 use serde::{Deserialize, Serialize};
@@ -32,6 +32,7 @@ mod monitor;
 mod pausa;
 mod retomar;
 mod schedule;
+mod transferir;
 mod tray;
 #[cfg(target_os = "linux")]
 mod uso;
@@ -479,13 +480,9 @@ fn list_statuses(last: State<'_, LastStatus>) -> Vec<StatusEvent> {
 async fn add_account(app: AppHandle, name: String, url: String) -> Result<Account, String> {
     let url = normalize_url(&url)?;
     let state = app.state::<AppState>();
-    let nanos = SystemTime::now()
-        .duration_since(UNIX_EPOCH)
-        .unwrap_or_default()
-        .as_nanos();
     let name = name.trim();
     let acc = Account {
-        id: format!("{nanos:x}"),
+        id: transferir::novo_id(),
         name: if name.is_empty() {
             url.host_str().unwrap_or("conta").to_string()
         } else {
@@ -718,6 +715,18 @@ fn update_account(app: AppHandle, id: String, edit: Edicao) -> Result<Account, S
     Ok(updated)
 }
 
+/// Abre o seletor de arquivo para exportar as contas.
+#[tauri::command]
+fn exportar_contas(app: AppHandle) {
+    transferir::exportar_dialogo(&app);
+}
+
+/// Abre o seletor de arquivo para importar contas (tela vazia, num PC novo).
+#[tauri::command]
+fn importar_contas(app: AppHandle) {
+    transferir::importar_dialogo(&app);
+}
+
 /// Quedas da conta, da mais nova para a mais antiga.
 #[tauri::command]
 fn historico(app: AppHandle, id: String) -> Vec<historico::Queda> {
@@ -890,6 +899,7 @@ pub fn run() {
         ))
         .plugin(tauri_plugin_opener::init())
         .plugin(tauri_plugin_notification::init())
+        .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_updater::Builder::new().build())
         .invoke_handler(tauri::generate_handler![
             list_accounts,
@@ -911,6 +921,8 @@ pub fn run() {
             set_toolbar_height,
             historico,
             quedas_24h,
+            importar_contas,
+            exportar_contas,
             set_notifications,
             set_layout,
             set_paused,

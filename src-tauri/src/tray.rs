@@ -53,6 +53,8 @@ pub fn setup(app: &AppHandle) -> tauri::Result<()> {
         None::<&str>,
     )?;
     let updates = MenuItem::with_id(app, "updates", "Procurar atualizações", true, None::<&str>)?;
+    let exportar = MenuItem::with_id(app, "exportar", "Exportar contas…", true, None::<&str>)?;
+    let importar = MenuItem::with_id(app, "importar", "Importar contas…", true, None::<&str>)?;
     let quit = MenuItem::with_id(app, "quit", "Sair do Idle Deck", true, None::<&str>)?;
     let menu = Menu::with_items(
         app,
@@ -62,6 +64,9 @@ pub fn setup(app: &AppHandle) -> tauri::Result<()> {
             &reload_all,
             &autostart,
             &updates,
+            &PredefinedMenuItem::separator(app)?,
+            &exportar,
+            &importar,
             &PredefinedMenuItem::separator(app)?,
             &quit,
         ],
@@ -91,6 +96,8 @@ pub fn setup(app: &AppHandle) -> tauri::Result<()> {
                 let app = app.clone();
                 tauri::async_runtime::spawn(async move { crate::atualizacao::check(&app, true).await });
             }
+            "exportar" => crate::transferir::exportar_dialogo(app),
+            "importar" => crate::transferir::importar_dialogo(app),
             "quit" => app.exit(0),
             _ => {}
         })
