@@ -18,6 +18,7 @@ use tauri::{
 
 mod links;
 mod monitor;
+mod tray;
 
 #[cfg(target_os = "linux")]
 mod linux;
@@ -63,6 +64,9 @@ pub struct Settings {
     /// Notificações do sistema quando uma conta cai ou volta.
     #[serde(default = "default_true")]
     pub notifications: bool,
+    /// Já avisamos que fechar a janela deixa o app rodando na bandeja.
+    #[serde(default)]
+    pub tray_hint_shown: bool,
 }
 
 fn default_true() -> bool {
@@ -71,7 +75,10 @@ fn default_true() -> bool {
 
 impl Default for Settings {
     fn default() -> Self {
-        Self { notifications: true }
+        Self {
+            notifications: true,
+            tray_hint_shown: false,
+        }
     }
 }
 
@@ -472,6 +479,43 @@ fn set_zoom(app: AppHandle, id: String, zoom: f64) -> Result<f64, String> {
     Ok(zoom)
 }
 
+/// Recarrega todas as contas (menu da bandeja).
+pub(crate) fn reload_all(app: &AppHandle) {
+    let ids: Vec<String> = app
+        .state::<AppState>()
+        .accounts
+        .lock()
+        .unwrap()
+        .iter()
+        .map(|a| a.id.clone())
+        .collect();
+    for id in ids {
+        if let Some(wv) = app.get_webview(&webview_label(&id)) {
+            platform::hard_reload(&wv);
+        }
+    }
+}
+
+/// Fechar a janela: esconde na bandeja em vez de sair (as contas continuam rodando).
+fn hide_to_tray(app: &AppHandle) {
+    if let Some(window) = app.get_window("main") {
+        let _ = window.hide();
+    }
+    let state = app.state::<AppState>();
+    let mut settings = state.settings.lock().unwrap();
+    if !settings.tray_hint_shown {
+        settings.tray_hint_shown = true;
+        let _ = state.save_settings(&settings);
+        drop(settings);
+        // Avisa uma vez, mesmo com as notificações de queda desligadas.
+        monitor::notify(
+            app,
+            "O Idle Deck continua rodando",
+            "As contas seguem ativas na bandeja do sistema. Para sair, use \"Sair do Idle Deck\" no ícone da bandeja.",
+        );
+    }
+}
+
 #[tauri::command]
 fn get_settings(state: State<'_, AppState>) -> Settings {
     state.settings.lock().unwrap().clone()
@@ -507,6 +551,15 @@ fn set_focus_account(app: AppHandle, id: Option<String>) {
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     tauri::Builder::default()
+        // Abrir o app de novo só mostra a janela da instância que já está rodando
+        // (duas instâncias brigariam pelas mesmas sessões).
+        .plugin(tauri_plugin_single_instance::init(|app, _args, _cwd| {
+            tray::show_main(app)
+        }))
+        .plugin(tauri_plugin_autostart::init(
+            tauri_plugin_autostart::MacosLauncher::LaunchAgent,
+            Some(vec![tray::START_HIDDEN_ARG]),
+        ))
         .plugin(tauri_plugin_opener::init())
         .plugin(tauri_plugin_notification::init())
         .invoke_handler(tauri::generate_handler![
@@ -584,17 +637,29 @@ pub fn run() {
             }
             relayout(&handle);
 
+            tray::setup(&handle)?;
+            if tray::started_hidden() {
+                tray::hide_after_startup(&handle);
+            }
+
             let h = handle.clone();
-            window.on_window_event(move |event| {
-                if matches!(
-                    event,
-                    WindowEvent::Resized(_) | WindowEvent::ScaleFactorChanged { .. }
-                ) {
-                    relayout(&h);
+            window.on_window_event(move |event| match event {
+                WindowEvent::Resized(_) | WindowEvent::ScaleFactorChanged { .. } => relayout(&h),
+                WindowEvent::CloseRequested { api, .. } => {
+                    api.prevent_close();
+                    hide_to_tray(&h);
                 }
+                _ => {}
             });
             Ok(())
         })
-        .run(tauri::generate_context!())
-        .expect("erro ao iniciar o Idle Deck");
+        .build(tauri::generate_context!())
+        .expect("erro ao iniciar o Idle Deck")
+        .run(|_app, _event| {
+            // macOS: clicar no ícone do Dock com a janela escondida mostra a janela.
+            #[cfg(target_os = "macos")]
+            if let tauri::RunEvent::Reopen { .. } = _event {
+                tray::show_main(_app);
+            }
+        });
 }

@@ -7,6 +7,9 @@ Navegador multi-conta para jogos idle, para Linux, Windows e macOS (Tauri 2).
 - **Roda minimizado**: um script injetado faz a página sempre se declarar visível e com foco, e mantém o `requestAnimationFrame` rodando.
 - **Zoom por conta**: botões − / + em cada conta (25% a 200%), salvo junto com a conta. Útil para caber jogos de tamanho fixo na grade.
 - **Notificações**: aviso do sistema quando uma conta fica mais de 2 minutos fora do ar, quando volta, e quando cai 3 vezes em 10 minutos. Liga/desliga pelo sino 🔔 na barra.
+- **Bandeja do sistema**: fechar a janela deixa o app rodando na bandeja (as contas continuam ativas). Menu: mostrar, recarregar todas as contas, abrir com o sistema, sair.
+- **Abrir com o sistema**: opção no menu da bandeja. Ao iniciar com o sistema, o app vai direto para a bandeja.
+- **Uma instância só**: abrir o app de novo só mostra a janela que já está rodando.
 - **Links externos no navegador padrão**: links que abririam uma nova janela para outro site (wiki, Discord, YouTube) abrem no navegador do sistema. Links do próprio jogo e páginas de login (Google, Discord, Steam, OAuth em geral) continuam dentro do app, para o login cair na conta certa.
 - **Volta sozinho**:
   - falha de rede ou DNS: nova tentativa em 5s, 10s, 20s... até 2min;
@@ -38,7 +41,8 @@ Ele roda **somente no push para a branch `main`**: o desenvolvimento acontece na
 
 ```bash
 sudo apt install libwebkit2gtk-4.1-dev libgtk-3-dev libsoup-3.0-dev \
-  libjavascriptcoregtk-4.1-dev librsvg2-dev libssl-dev pkg-config build-essential
+  libjavascriptcoregtk-4.1-dev librsvg2-dev libssl-dev libayatana-appindicator3-dev \
+  pkg-config build-essential
 curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs | sh   # se ainda não tiver Rust
 npm install
 ```
@@ -51,6 +55,10 @@ npm run tauri build    # gera .deb e AppImage em src-tauri/target/release/bundle
 ```
 
 ## Onde ficam os dados
+
+Builds de desenvolvimento (`npm run tauri dev`, `cargo build`) usam o identificador `app.idledeck.desktop.dev`,
+com pastas próprias (`...desktop.dev`), e nunca tocam nas contas do app instalado.
+
 
 - Lista de contas: `~/.config/app.idledeck.desktop/accounts.json`
 - Preferências: `~/.config/app.idledeck.desktop/settings.json`
@@ -67,6 +75,7 @@ Remover uma conta pelo app apaga também a sessão dela.
 | `src-tauri/src/mac.rs` | Watchdog do macOS: App Nap, ping, sem conexão, travamento e mudo |
 | `src-tauri/src/win.rs` | Watchdog do WebView2 (Windows): mesmas funções, mais os perfis e as flags do Chromium |
 | `src-tauri/src/monitor.rs` | Saúde das contas e notificações (fora do ar, voltou, queda repetida) |
+| `src-tauri/src/tray.rs` | Ícone na bandeja, menu e abrir com o sistema |
 | `src-tauri/src/links.rs` | Decide se uma nova janela abre no app ou no navegador padrão (com testes) |
 | `src-tauri/src/keepalive.js` | Injetado em cada página para o jogo não pausar em segundo plano |
 | `src/main.ts`, `index.html` | Barra de controle (adicionar, recarregar, silenciar, expandir, remover) |
