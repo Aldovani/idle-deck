@@ -1,7 +1,9 @@
 //! Acompanha a saúde de cada conta e avisa por notificação do sistema.
 //!
 //! - Conta fora do ar (sem conexão, crash, travada) por mais de 2 minutos -> aviso
-//! - Conta que voltou depois de um aviso -> aviso "voltou"
+//! - Conta que voltou (e ficou de pé por 1 min) depois de um aviso -> aviso "voltou"
+//! - Conta parada esperando o jogador (aberta em outro lugar, login...) -> aviso
+//!   dizendo que precisa dele, em vez de "continua tentando"
 //! - 3 quedas (crash/travamento) em 10 minutos -> aviso de queda repetida (no máximo 1 a cada 30 min)
 
 use std::{
@@ -20,6 +22,11 @@ const CHECK_EVERY: Duration = Duration::from_secs(15);
 const CRASH_WINDOW: Duration = Duration::from_secs(10 * 60);
 const CRASH_LOOP_COUNT: usize = 3;
 const CRASH_LOOP_COOLDOWN: Duration = Duration::from_secs(30 * 60);
+/// Quanto tempo a conta precisa ficar de pé para contar como recuperada. Evita
+/// "voltou" falso quando a página recarrega mas o jogo continua fora.
+const RECOVER_AFTER: Duration = Duration::from_secs(60);
+/// Status em que o Idle Deck não resolve sozinho (vêm de `jogo.rs`).
+const NEEDS_USER: &[&str] = &["taken", "blocked", "login"];
 
 /// Quanto tempo fora do ar antes de avisar. Em desenvolvimento dá para
 /// encurtar com `IDLE_DECK_ALERT_AFTER_SECS` (para testar).
@@ -37,7 +44,10 @@ fn alert_after() -> Duration {
 #[derive(Default)]
 struct Health {
     down_since: Option<Instant>,
+    /// De pé de novo desde (ainda dentro de `RECOVER_AFTER`).
+    up_since: Option<Instant>,
     detail: Option<String>,
+    needs_user: bool,
     notified_down: bool,
     crashes: VecDeque<Instant>,
     last_loop_alert: Option<Instant>,
@@ -70,21 +80,18 @@ impl Monitor {
             let now = Instant::now();
             match status {
                 "ok" => {
-                    let since = h.down_since.take();
-                    h.detail = None;
-                    if std::mem::take(&mut h.notified_down) {
-                        let away = since.map(|s| fmt_duration(s.elapsed())).unwrap_or_default();
-                        alerts.push((
-                            id.to_string(),
-                            "{name} voltou".into(),
-                            format!("A conta está rodando de novo depois de {away} fora do ar."),
-                        ));
+                    // A recuperação é confirmada em `check`, depois de `RECOVER_AFTER`.
+                    if h.down_since.is_some() {
+                        h.up_since.get_or_insert(now);
                     }
                 }
                 "loading" => {} // carregando não muda o estado de queda
                 _ => {
+                    // Caiu de novo pouco depois de voltar: continua a mesma queda.
+                    h.up_since = None;
                     h.down_since.get_or_insert(now);
                     h.detail = detail.map(str::to_string);
+                    h.needs_user = NEEDS_USER.contains(&status);
                     if matches!(status, "crashed" | "frozen") {
                         h.crashes.push_back(now);
                         while h.crashes.front().is_some_and(|t| now - *t > CRASH_WINDOW) {
@@ -122,19 +129,44 @@ impl Monitor {
             let mut map = self.health.lock().unwrap();
             for (id, h) in map.iter_mut() {
                 let Some(since) = h.down_since else { continue };
+                if let Some(up) = h.up_since {
+                    if up.elapsed() >= RECOVER_AFTER.min(limit) {
+                        if std::mem::take(&mut h.notified_down) {
+                            alerts.push((
+                                id.clone(),
+                                "{name} voltou".into(),
+                                format!(
+                                    "A conta está rodando de novo depois de {} fora do ar.",
+                                    fmt_duration(up - since)
+                                ),
+                            ));
+                        }
+                        h.down_since = None;
+                        h.up_since = None;
+                        h.detail = None;
+                        h.needs_user = false;
+                    }
+                    continue;
+                }
                 if h.notified_down || since.elapsed() < limit {
                     continue;
                 }
                 h.notified_down = true;
                 let why = h.detail.as_deref().unwrap_or("motivo desconhecido");
-                alerts.push((
-                    id.clone(),
-                    "{name} está fora do ar".into(),
-                    format!(
-                        "Há {}: {why}. O Idle Deck continua tentando sozinho.",
-                        fmt_duration(since.elapsed())
-                    ),
-                ));
+                let away = fmt_duration(since.elapsed());
+                alerts.push(if h.needs_user {
+                    (
+                        id.clone(),
+                        "{name} precisa de você".into(),
+                        format!("Há {away}: {why}."),
+                    )
+                } else {
+                    (
+                        id.clone(),
+                        "{name} está fora do ar".into(),
+                        format!("Há {away}: {why}. O Idle Deck continua tentando sozinho."),
+                    )
+                });
             }
         }
         send(app, alerts);

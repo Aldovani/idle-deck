@@ -15,7 +15,9 @@ Navegador multi-conta para jogos idle, para Linux, Windows e macOS (Tauri 2).
 - **Volta sozinho**:
   - falha de rede ou DNS: nova tentativa em 5s, 10s, 20s... até 2min;
   - processo da página morreu (crash ou falta de memória): recarrega em 2s;
-  - página travada por cerca de 60s: o processo é reiniciado e a página recarregada.
+  - página travada por cerca de 60s: o processo é reiniciado e a página recarregada;
+  - no **pokeidle.io**, o jogo sem conexão com o servidor por 5 min (com a página no ar): recarrega a página, e depois espera 10, 20, 30 min se continuar fora.
+- **Avisa quando precisa de você** (pokeidle.io): conta aberta em outro lugar, aviso do jogo que bloqueia (sessão expirada, ban) ou conta deslogada. A bolinha da conta fica vermelha e, depois de 2 min, chega uma notificação. Nesses casos o app não retoma sozinho, para não ficar brigando com o outro aparelho: o ↻ da conta retoma.
 
 ## Plataformas
 
@@ -75,7 +77,8 @@ Remover uma conta pelo app apaga também a sessão dela.
 | `src-tauri/src/linux.rs` | Watchdog do WebKitGTK: novas tentativas, crash, travamento e mudo |
 | `src-tauri/src/mac.rs` | Watchdog do macOS: App Nap, ping, sem conexão, travamento e mudo |
 | `src-tauri/src/win.rs` | Watchdog do WebView2 (Windows): mesmas funções, mais os perfis e as flags do Chromium |
-| `src-tauri/src/monitor.rs` | Saúde das contas e notificações (fora do ar, voltou, queda repetida) |
+| `src-tauri/src/monitor.rs` | Saúde das contas e notificações (fora do ar, voltou, queda repetida, precisa de você) |
+| `src-tauri/src/jogo.rs`, `jogos.js` | Estado dentro do jogo em sites conhecidos (pokeidle.io): sem conexão, conta tomada, login (com testes) |
 | `src-tauri/src/schedule.rs` | Recarga programada por conta |
 | `src-tauri/src/tray.rs` | Ícone na bandeja, menu e abrir com o sistema |
 | `src-tauri/src/links.rs` | Decide se uma nova janela abre no app ou no navegador padrão (com testes) |
@@ -85,5 +88,5 @@ Remover uma conta pelo app apaga também a sessão dela.
 ## Limitações conhecidas
 
 - Login com Google pode ser bloqueado em navegadores embutidos.
-- O app ainda não detecta quando o *jogo* mostra "Desconectado" com a página funcionando. Isso depende de cada jogo e é o próximo passo.
+- A queda *dentro do jogo* (página no ar, jogo desconectado) só é detectada no pokeidle.io, porque depende de como cada jogo mostra isso. Nos outros sites vale só a recuperação da página.
 - Cada conta é um processo WebKit, com uns 150–400 MB de RAM cada.
