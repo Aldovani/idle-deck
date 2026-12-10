@@ -200,7 +200,7 @@ function render() {
           await call("remove_account", { id: acc.id });
           if (focused === acc.id) focused = null;
           await loadSettings();
-refresh();
+  refresh();
         },
         removing ? "danger" : "",
       );
@@ -260,7 +260,7 @@ form.addEventListener("submit", async (e) => {
   form.hidden = true;
   focused = null;
   await loadSettings();
-refresh();
+  refresh();
 });
 
 form.addEventListener("keydown", (e) => {
@@ -293,6 +293,12 @@ editForm.addEventListener("keydown", (e) => {
 
 listen<StatusEvent>("account-status", ({ payload }) => {
   statuses.set(payload.id, payload);
+  render();
+});
+
+// Status emitidos antes de a barra carregar (os que chegaram depois já valem).
+call<StatusEvent[]>("list_statuses").then((list) => {
+  for (const st of list ?? []) if (!statuses.has(st.id)) statuses.set(st.id, st);
   render();
 });
 

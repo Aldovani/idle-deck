@@ -1,4 +1,5 @@
 use std::{
+    collections::HashMap,
     fs,
     path::PathBuf,
     sync::Mutex,
@@ -92,7 +93,7 @@ impl Default for Settings {
 #[derive(Debug, Clone, Serialize)]
 pub struct StatusEvent {
     pub id: String,
-    /// "loading" | "ok" | "retrying" | "crashed" | "frozen"
+    /// "loading" | "ok" | "retrying" | "crashed" | "frozen" | "waiting" | "taken" | "blocked" | "login"
     pub status: &'static str,
     pub detail: Option<String>,
 }
@@ -153,6 +154,11 @@ pub(crate) fn account_url(app: &AppHandle, id: &str) -> Option<String> {
         .map(|a| a.url.clone())
 }
 
+/// Último status de cada conta, para a barra mostrar mesmo quando carrega depois
+/// que o status foi emitido (ex.: a conta termina de carregar antes da barra).
+#[derive(Default)]
+struct LastStatus(Mutex<HashMap<String, StatusEvent>>);
+
 pub(crate) fn emit_status(app: &AppHandle, id: &str, status: &'static str, detail: Option<String>) {
     #[cfg(debug_assertions)]
     eprintln!("[idle-deck] conta {id}: {status} {}", detail.as_deref().unwrap_or(""));
@@ -164,15 +170,15 @@ pub(crate) fn emit_status(app: &AppHandle, id: &str, status: &'static str, detai
     if let Some(monitor) = app.try_state::<Monitor>() {
         monitor.record(app, id, status, detail.as_deref());
     }
-    let _ = app.emit_to(
-        "toolbar",
-        "account-status",
-        StatusEvent {
-            id: id.to_string(),
-            status,
-            detail,
-        },
-    );
+    let event = StatusEvent {
+        id: id.to_string(),
+        status,
+        detail,
+    };
+    if let Some(last) = app.try_state::<LastStatus>() {
+        last.0.lock().unwrap().insert(id.to_string(), event.clone());
+    }
+    let _ = app.emit_to("toolbar", "account-status", event);
 }
 
 /// Página exibida na conta enquanto não há conexão.
@@ -371,6 +377,11 @@ fn list_accounts(state: State<'_, AppState>) -> Vec<Account> {
     state.accounts.lock().unwrap().clone()
 }
 
+#[tauri::command]
+fn list_statuses(last: State<'_, LastStatus>) -> Vec<StatusEvent> {
+    last.0.lock().unwrap().values().cloned().collect()
+}
+
 // async: roda fora da thread principal, que precisa ficar livre para criar o webview.
 #[tauri::command]
 async fn add_account(app: AppHandle, name: String, url: String) -> Result<Account, String> {
@@ -417,6 +428,7 @@ fn remove_account(app: AppHandle, id: String) -> Result<(), String> {
     app.state::<Monitor>().forget(&id);
     app.state::<Jogo>().forget(&id);
     app.state::<Scheduler>().forget(&id);
+    app.state::<LastStatus>().0.lock().unwrap().remove(&id);
     if let Some(wv) = app.get_webview(&webview_label(&id)) {
         let _ = wv.close();
     }
@@ -621,6 +633,7 @@ pub fn run() {
         .plugin(tauri_plugin_notification::init())
         .invoke_handler(tauri::generate_handler![
             list_accounts,
+            list_statuses,
             add_account,
             remove_account,
             reload_account,
@@ -651,6 +664,7 @@ pub fn run() {
             #[cfg(target_os = "macos")]
             mac::prevent_app_nap();
 
+            app.manage(LastStatus::default());
             app.manage(Monitor::default());
             app.manage(Scheduler::default());
             schedule::start(app.handle().clone());
