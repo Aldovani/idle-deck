@@ -11,6 +11,7 @@ Navegador multi-conta para jogos idle, para Linux, Windows e macOS (Tauri 2).
 - **Recarga por memória**: no ⚙ da conta, recarregar quando a página passar de 500 MB a 4 GB. No Linux reinicia o processo da página (lá uma recarga simples não devolve a memória); no Windows e no macOS recarrega. Só depois de 15 s acima do limite e no máximo uma vez a cada 10 min.
 - **Zoom por conta**: botões − / + em cada conta (25% a 200%), salvo junto com a conta. Útil para caber jogos de tamanho fixo na grade.
 - **Histórico de quedas**: cada conta guarda quando caiu, por quê e quanto tempo ficou fora (últimas 100). A lista aparece no ⚙ da conta, e a dica do nome mostra quantas quedas houve nas últimas 24 h.
+- **Disponibilidade**: o ⚙ da conta mostra quanto ela ficou no ar (ex.: `99,3% nas últimas 24 h · 98% em 7 dias`) e uma faixa com as últimas 24 horas, uma célula por hora: verde sem quedas, amarelo com pouco tempo fora, vermelho com muito, cinza com a conta fechada. Só conta o tempo com a conta aberta. A dica do nome também mostra a porcentagem.
 - **Exportar e importar contas**: no menu da bandeja (e na tela inicial, sem contas), para levar a lista para outro PC. Vão nome, URL e as opções de cada conta. O login não vai junto: no outro PC é preciso entrar de novo. Importar o mesmo arquivo de novo não duplica contas.
 - **Notificações**: aviso do sistema quando uma conta fica mais de 2 minutos fora do ar, quando volta, e quando cai 3 vezes em 10 minutos. Clicar no aviso abre a janela com aquela conta expandida. O sino 🔔 na barra abre as opções de avisos.
 - **Avisos no celular**: no 🔔, cole um link do **ntfy**, **Discord** (webhook do canal), **Telegram** (bot) ou Slack, e os mesmos avisos chegam no celular, mesmo com as notificações do computador desligadas. O botão **Testar** manda uma mensagem na hora; o painel explica como pegar cada link.
@@ -121,6 +122,7 @@ Remover uma conta pelo app apaga também a sessão dela.
 | `src-tauri/src/mac.rs` | Watchdog do macOS: App Nap, ping, sem conexão, travamento e mudo |
 | `src-tauri/src/win.rs` | Watchdog do WebView2 (Windows): mesmas funções, mais os perfis e as flags do Chromium |
 | `src-tauri/src/monitor.rs` | Saúde das contas e notificações (fora do ar, voltou, queda repetida, precisa de você) |
+| `src-tauri/src/disponibilidade.rs` | Tempo no ar de cada conta, hora a hora, nos últimos 7 dias |
 | `src-tauri/src/celular.rs` | Avisos no celular (ntfy, Discord, Telegram, Slack) |
 | `src-tauri/src/jogo.rs`, `jogos.js` | Estado dentro do jogo em sites conhecidos (pokeidle.io): sem conexão, conta tomada, login (com testes) |
 | `src-tauri/src/schedule.rs` | Recarga programada por conta |

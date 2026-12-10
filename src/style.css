@@ -238,3 +238,12 @@ button.danger { color: var(--bad); }
 .ajuda li { margin: 3px 0; }
 .ajuda p { margin: 0; }
 .ajuda code { color: var(--text); user-select: all; }
+/* Disponibilidade no painel da conta: uma célula por hora das últimas 24 h. */
+.disponibilidade { display: flex; flex-direction: column; gap: 4px; font-size: 12px; }
+.disponibilidade .rotulo { color: var(--muted); }
+.faixa { display: flex; gap: 2px; height: 12px; max-width: 560px; }
+.faixa span { flex: 1; border-radius: 2px; background: #2a2e37; }
+.faixa .ok { background: var(--ok); }
+.faixa .pouco { background: var(--warn); }
+.faixa .muito { background: var(--bad); }
+.faixa-legenda { display: flex; justify-content: space-between; max-width: 560px; color: var(--muted); font-size: 11px; }

@@ -21,7 +21,7 @@ const GUARDAR: usize = 100;
 const JUNTAR: Duration = Duration::from_secs(120);
 
 /// Status em que a conta está fora (ou parada esperando o jogador).
-const FORA: &[&str] = &["retrying", "crashed", "frozen", "taken", "blocked", "login", "waiting"];
+pub(crate) const FORA: &[&str] = &["retrying", "crashed", "frozen", "taken", "blocked", "login", "waiting"];
 
 #[derive(Clone, Debug, Serialize, Deserialize, PartialEq)]
 pub struct Queda {

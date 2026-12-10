@@ -24,6 +24,7 @@ mod atalhos;
 mod atualizacao;
 mod backup;
 mod celular;
+mod disponibilidade;
 mod historico;
 mod jogo;
 mod layout;
@@ -252,6 +253,11 @@ fn report_load(app: &AppHandle, origem: &Origem, accounts: &[Account]) {
 /// que o status foi emitido (ex.: a conta termina de carregar antes da barra).
 #[derive(Default)]
 struct LastStatus(Mutex<HashMap<String, StatusEvent>>);
+
+/// Último status emitido de uma conta.
+pub(crate) fn status_atual(app: &AppHandle, id: &str) -> Option<&'static str> {
+    app.try_state::<LastStatus>()?.0.lock().unwrap().get(id).map(|e| e.status)
+}
 
 pub(crate) fn emit_status(app: &AppHandle, id: &str, status: &'static str, detail: Option<String>) {
     #[cfg(debug_assertions)]
@@ -532,6 +538,7 @@ fn remove_account(app: AppHandle, id: String) -> Result<(), String> {
     app.state::<Jogo>().forget(&id);
     app.state::<Scheduler>().forget(&id);
     app.state::<historico::Historico>().forget(&id);
+    app.state::<disponibilidade::Disponibilidade>().forget(&id);
     app.state::<LastStatus>().0.lock().unwrap().remove(&id);
     if let Some(wv) = app.get_webview(&webview_label(&id)) {
         let _ = wv.close();
@@ -746,6 +753,18 @@ fn quedas_24h(app: AppHandle) -> HashMap<String, usize> {
     app.state::<historico::Historico>().ultimas_24h()
 }
 
+/// Horas abertas e fora do ar da conta: as últimas 24 h e os totais de 24 h e 7 dias.
+#[tauri::command]
+fn disponibilidade(app: AppHandle, id: String) -> disponibilidade::Resumo {
+    app.state::<disponibilidade::Disponibilidade>().resumo(&id)
+}
+
+/// Fração do tempo no ar nas últimas 24 h de cada conta (para a dica do nome).
+#[tauri::command]
+fn disponibilidade_24h(app: AppHandle) -> HashMap<String, f64> {
+    app.state::<disponibilidade::Disponibilidade>().todas_24h()
+}
+
 /// Altura da barra: a do painel de edição enquanto ele está aberto, ou `None`
 /// para voltar à normal.
 #[tauri::command]
@@ -932,6 +951,8 @@ pub fn run() {
             set_toolbar_height,
             historico,
             quedas_24h,
+            disponibilidade,
+            disponibilidade_24h,
             importar_contas,
             exportar_contas,
             set_avisos,
@@ -960,6 +981,7 @@ pub fn run() {
 
             app.manage(LastStatus::default());
             app.manage(historico::Historico::new(data_dir.join("historico.json")));
+            app.manage(disponibilidade::Disponibilidade::new(data_dir.join("disponibilidade.json")));
             app.manage(memoria::Memoria::default());
             app.manage(pausa::Pausa::default());
             monitor::on_click(app.handle());
@@ -987,6 +1009,7 @@ pub fn run() {
             });
             report_load(app.handle(), &origem, &accounts);
             pausa::start(app.handle().clone());
+            disponibilidade::start(app.handle().clone());
 
             let window = WindowBuilder::new(app, "main")
                 .title("Idle Deck")
