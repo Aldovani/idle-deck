@@ -141,12 +141,15 @@ pub fn enviar(app: &AppHandle, titulo: &str, corpo: &str) {
     });
 }
 
+/// Manda uma mensagem para o link (ainda não salvo) e diz se chegou.
+pub async fn mandar_para(link: &str, titulo: &str, corpo: &str) -> Result<(), String> {
+    let destino = parse(link)?.ok_or("Cole um link primeiro")?;
+    mandar(&destino, titulo, corpo).await.map_err(|e| format!("Não chegou: {e}"))
+}
+
 /// Manda uma mensagem de teste para o link (ainda não salvo) e diz se chegou.
 pub async fn testar(link: &str) -> Result<(), String> {
-    let destino = parse(link)?.ok_or("Cole um link primeiro")?;
-    mandar(&destino, "Idle Deck conectado", "Os avisos das contas vão chegar aqui.")
-        .await
-        .map_err(|e| format!("Não chegou: {e}"))
+    mandar_para(link, "Idle Deck conectado", "Os avisos das contas vão chegar aqui.").await
 }
 
 #[cfg(test)]

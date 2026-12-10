@@ -123,6 +123,20 @@ impl Historico {
             .collect()
     }
 
+    /// Quedas da conta nas últimas 24 h: quantas, e a maior (duração em ms e motivo).
+    pub fn dia(&self, id: &str) -> (usize, Option<(u64, String)>) {
+        let agora = agora_ms();
+        let desde = agora.saturating_sub(24 * 3600 * 1000);
+        let contas = self.contas.lock().unwrap();
+        let Some(quedas) = contas.get(id) else { return (0, None) };
+        let dia: Vec<&Queda> = quedas.iter().filter(|q| q.fim.is_none_or(|f| f >= desde)).collect();
+        let maior = dia
+            .iter()
+            .map(|q| (q.fim.unwrap_or(agora).saturating_sub(q.inicio.max(desde)), q.status.clone()))
+            .max_by_key(|(d, _)| *d);
+        (dia.len(), maior)
+    }
+
     fn salvar(&self, contas: &HashMap<String, Vec<Queda>>) {
         let Ok(json) = serde_json::to_string(contas) else { return };
         let tmp = self.arquivo.with_extension("json.tmp");

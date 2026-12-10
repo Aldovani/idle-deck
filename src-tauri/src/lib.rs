@@ -32,6 +32,7 @@ mod links;
 mod memoria;
 mod monitor;
 mod pausa;
+mod resumo;
 mod retomar;
 mod schedule;
 mod transferir;
@@ -135,6 +136,12 @@ pub struct Settings {
     /// Link para mandar os avisos ao celular (Discord, Slack, Telegram ou ntfy); "" = não manda.
     #[serde(default)]
     pub celular: String,
+    /// Horário do resumo diário no celular ("08:00"); "" = não manda.
+    #[serde(default)]
+    pub resumo_hora: String,
+    /// Dia (AAAA-MM-DD) do último resumo mandado, para não repetir.
+    #[serde(default)]
+    pub resumo_enviado: String,
 }
 
 fn default_layout() -> String {
@@ -152,6 +159,8 @@ impl Default for Settings {
             tray_hint_shown: false,
             layout: default_layout(),
             celular: String::new(),
+            resumo_hora: String::new(),
+            resumo_enviado: String::new(),
         }
     }
 }
@@ -265,6 +274,22 @@ fn report_load(app: &AppHandle, origem: &Origem, accounts: &[Account]) {
 /// que o status foi emitido (ex.: a conta termina de carregar antes da barra).
 #[derive(Default)]
 struct LastStatus(Mutex<HashMap<String, StatusEvent>>);
+
+/// Bolinha e texto curto de um status (menu da bandeja, resumo diário).
+pub(crate) fn status_label(status: Option<&str>) -> (&'static str, &'static str) {
+    match status {
+        Some("ok") => ("🟢", "no ar"),
+        Some("paused") => ("⏸", "pausada"),
+        Some("retrying") => ("🟡", "sem conexão, tentando de novo"),
+        Some("crashed") => ("🟡", "caiu, recarregando"),
+        Some("frozen") => ("🟡", "travou, recarregando"),
+        Some("waiting") => ("🟡", "o jogo está esperando"),
+        Some("taken") => ("🔴", "aberta em outro lugar"),
+        Some("blocked") => ("🔴", "parada por um aviso do jogo"),
+        Some("login") => ("🔴", "precisa entrar na conta"),
+        _ => ("⚪", "carregando"),
+    }
+}
 
 /// Último status emitido de uma conta.
 pub(crate) fn status_atual(app: &AppHandle, id: &str) -> Option<&'static str> {
@@ -930,14 +955,22 @@ fn reorder_accounts(app: AppHandle, ids: Vec<String>) -> Result<(), String> {
 
 /// Salva onde avisar: notificações no computador e o link do celular.
 #[tauri::command]
-fn set_avisos(app: AppHandle, notifications: bool, celular: String) -> Result<(), String> {
+fn set_avisos(app: AppHandle, notifications: bool, celular: String, resumo: String) -> Result<(), String> {
     celular::parse(&celular)?;
+    if !resumo.is_empty() && resumo::parse(&resumo).is_none() {
+        return Err("Horário do resumo inválido".into());
+    }
     let state = app.state::<AppState>();
     let ligou = {
         let mut settings = state.settings.lock().unwrap();
         let ligou = notifications && !settings.notifications;
         settings.notifications = notifications;
         settings.celular = celular.trim().to_string();
+        if settings.resumo_hora != resumo {
+            // Horário novo: o de hoje ainda vale (se já passou, manda agora).
+            settings.resumo_enviado.clear();
+        }
+        settings.resumo_hora = resumo;
         state.save_settings(&settings)?;
         ligou
     };
@@ -956,6 +989,13 @@ fn set_avisos(app: AppHandle, notifications: bool, celular: String) -> Result<()
 #[tauri::command]
 async fn testar_celular(celular: String) -> Result<(), String> {
     celular::testar(&celular).await
+}
+
+/// Manda o resumo das contas agora para o link (antes de salvar), para ver como fica.
+#[tauri::command]
+async fn testar_resumo(app: AppHandle, celular: String) -> Result<(), String> {
+    let (titulo, corpo) = resumo::montar(&app);
+    celular::mandar_para(&celular, &titulo, &corpo).await
 }
 
 #[tauri::command]
@@ -1007,6 +1047,7 @@ pub fn run() {
             sair_da_conta,
             set_avisos,
             testar_celular,
+            testar_resumo,
             set_layout,
             set_paused,
             reorder_accounts
@@ -1060,6 +1101,7 @@ pub fn run() {
             report_load(app.handle(), &origem, &accounts);
             pausa::start(app.handle().clone());
             disponibilidade::start(app.handle().clone());
+            resumo::start(app.handle().clone());
 
             let window = WindowBuilder::new(app, "main")
                 .title("Idle Deck")

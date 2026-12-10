@@ -52,22 +52,7 @@ const CONFERIR: Duration = Duration::from_secs(2);
 
 /// Linha de uma conta no menu, com a bolinha de status.
 fn linha(nome: &str, paused: bool, status: Option<&str>) -> String {
-    let (bolinha, texto) = if paused {
-        ("⏸", "pausada")
-    } else {
-        match status {
-            Some("ok") => ("🟢", "no ar"),
-            Some("loading") | None => ("⚪", "carregando"),
-            Some("retrying") => ("🟡", "sem conexão, tentando de novo"),
-            Some("crashed") => ("🟡", "caiu, recarregando"),
-            Some("frozen") => ("🟡", "travou, recarregando"),
-            Some("waiting") => ("🟡", "o jogo está esperando"),
-            Some("taken") => ("🔴", "aberta em outro lugar"),
-            Some("blocked") => ("🔴", "parada por um aviso do jogo"),
-            Some("login") => ("🔴", "precisa entrar na conta"),
-            Some(outro) => ("⚪", outro),
-        }
-    };
+    let (bolinha, texto) = crate::status_label(if paused { Some("paused") } else { status });
     format!("{bolinha} {nome} — {texto}")
 }
 
