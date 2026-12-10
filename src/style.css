@@ -84,7 +84,8 @@ button.danger { color: var(--bad); }
 
 .add-form { flex: 1; display: flex; gap: 6px; }
 .add-form[hidden] { display: none; }
-.add-form input {
+.add-form input,
+.add-form select {
   font: inherit;
   color: var(--text);
   background: var(--bg);
@@ -121,3 +122,8 @@ button.danger { color: var(--bad); }
   color: var(--muted);
 }
 #notify-btn.off { opacity: 0.55; }
+
+.form-title { align-self: center; color: var(--muted); white-space: nowrap; }
+.field { display: flex; align-items: center; gap: 6px; color: var(--muted); white-space: nowrap; }
+#edit-name { width: 200px; }
+.chip .timer { color: var(--muted); font-size: 11px; margin-left: -2px; }
