@@ -251,7 +251,8 @@ pub fn on_click(app: &AppHandle) {
     });
 }
 
-fn abrir(app: &AppHandle, conta: Option<String>) {
+/// Mostra a janela e, se a conta estiver acordada, expande ela.
+pub(crate) fn abrir(app: &AppHandle, conta: Option<String>) {
     crate::tray::show_main(app);
     let Some(id) = conta else { return };
     let ativa = app

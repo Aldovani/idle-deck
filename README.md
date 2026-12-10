@@ -18,7 +18,7 @@ Navegador multi-conta para jogos idle, para Linux, Windows e macOS (Tauri 2).
 - **Notificações**: aviso do sistema quando uma conta fica mais de 2 minutos fora do ar, quando volta, e quando cai 3 vezes em 10 minutos. Clicar no aviso abre a janela com aquela conta expandida. O sino 🔔 na barra abre as opções de avisos.
 - **Avisos no celular**: no 🔔, cole um link do **ntfy**, **Discord** (webhook do canal), **Telegram** (bot) ou Slack, e os mesmos avisos chegam no celular, mesmo com as notificações do computador desligadas. O botão **Testar** manda uma mensagem na hora; o painel explica como pegar cada link.
 - **Recarga programada**: cada conta pode recarregar sozinha a cada 1–24 horas (botão ⚙ da conta), para o jogo não ficar lento depois de muitas horas aberto. O ⚙ abre um painel com as opções da conta (nome, recargas, retomada, pausa programada).
-- **Bandeja do sistema**: fechar a janela deixa o app rodando na bandeja (as contas continuam ativas). Menu: mostrar, recarregar todas as contas, abrir com o sistema, sair.
+- **Bandeja do sistema**: fechar a janela deixa o app rodando na bandeja (as contas continuam ativas). O menu lista cada conta com o status (🟢 no ar, 🟡 tentando voltar sozinha, 🔴 precisa de você, ⏸ pausada), e clicar numa conta abre a janela com ela expandida. Também tem: mostrar, recarregar todas as contas, abrir com o sistema, exportar/importar, sair. A dica do ícone resume quantas contas estão no ar (onde o sistema mostra dicas na bandeja).
 - **Abrir com o sistema**: opção no menu da bandeja. Ao iniciar com o sistema, o app vai direto para a bandeja.
 - **Uma instância só**: abrir o app de novo só mostra a janela que já está rodando.
 - **Botões para todas as contas** na barra: silenciar/ativar o som de todas e recarregar todas.

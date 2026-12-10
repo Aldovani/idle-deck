@@ -47,6 +47,8 @@ impl Atualizacao {
 /// Em desenvolvimento só procura se `IDLE_DECK_UPDATE_ENDPOINT` apontar para um
 /// servidor de teste (o build de dev nunca deve falar com os releases de verdade).
 fn updater(app: &AppHandle) -> Result<Option<tauri_plugin_updater::Updater>, String> {
+    // Só muda no desenvolvimento (endereço de teste): sem isto o release avisa.
+    #[allow(unused_mut)]
     let mut builder = app.updater_builder();
     #[cfg(debug_assertions)]
     {
