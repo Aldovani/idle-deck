@@ -26,6 +26,7 @@ mod backup;
 mod jogo;
 mod layout;
 mod links;
+mod memoria;
 mod monitor;
 mod retomar;
 mod schedule;
@@ -71,6 +72,19 @@ pub struct Account {
     /// Retomar sozinha quando aberta em outro lugar: "", "4h" ou "23:30" (ver `retomar.rs`).
     #[serde(default)]
     pub retake: String,
+    /// Recarregar quando a página passar de tantos MB (0 = sem limite; ver `memoria.rs`).
+    #[serde(default)]
+    pub reload_mem_mb: u32,
+}
+
+/// O que o formulário de edição da conta muda.
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct Edicao {
+    name: String,
+    reload_hours: u32,
+    retake: String,
+    reload_mem_mb: u32,
 }
 
 fn default_zoom() -> f64 {
@@ -467,6 +481,7 @@ async fn add_account(app: AppHandle, name: String, url: String) -> Result<Accoun
         reload_hours: 0,
         paused: false,
         retake: String::new(),
+        reload_mem_mb: 0,
     };
 
     let window = app.get_window("main").ok_or("janela principal não encontrada")?;
@@ -644,21 +659,19 @@ fn hide_to_tray(app: &AppHandle) {
     }
 }
 
-/// Edita nome e recarga programada de uma conta.
+/// Edita nome, recargas e retomada de uma conta.
 #[tauri::command]
-fn update_account(
-    app: AppHandle,
-    id: String,
-    name: String,
-    reload_hours: u32,
-    retake: String,
-) -> Result<Account, String> {
+fn update_account(app: AppHandle, id: String, edit: Edicao) -> Result<Account, String> {
+    let Edicao { name, reload_hours, retake, reload_mem_mb } = edit;
     let name = name.trim();
     if name.is_empty() {
         return Err("Informe um nome para a conta".into());
     }
     if !schedule::ALLOWED_HOURS.contains(&reload_hours) {
         return Err("Intervalo de recarga inválido".into());
+    }
+    if !memoria::LIMITES_MB.contains(&reload_mem_mb) {
+        return Err("Limite de memória inválido".into());
     }
     let retake = retomar::texto(retomar::parse(&retake).ok_or("Horário para retomar inválido")?);
     let state = app.state::<AppState>();
@@ -672,6 +685,7 @@ fn update_account(
         acc.name = name.chars().take(40).collect();
         acc.reload_hours = reload_hours;
         acc.retake = retake;
+        acc.reload_mem_mb = reload_mem_mb;
         let updated = acc.clone();
         state.save(&accounts)?;
         if schedule_changed {
@@ -681,6 +695,12 @@ fn update_account(
         updated
     };
     Ok(updated)
+}
+
+/// Se este sistema mede memória/CPU por conta (e aceita o limite de memória).
+#[tauri::command]
+fn uso_suportado() -> bool {
+    cfg!(target_os = "linux")
 }
 
 #[tauri::command]
@@ -831,6 +851,7 @@ pub fn run() {
             set_zoom,
             update_account,
             get_settings,
+            uso_suportado,
             set_notifications,
             set_layout,
             set_paused,
@@ -855,6 +876,7 @@ pub fn run() {
             mac::prevent_app_nap();
 
             app.manage(LastStatus::default());
+            app.manage(memoria::Memoria::default());
             monitor::on_click(app.handle());
             app.manage(Monitor::default());
             app.manage(Scheduler::default());

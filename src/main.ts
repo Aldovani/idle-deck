@@ -11,6 +11,8 @@ type Account = {
   paused: boolean;
   /** "" (esperar o ↻), "4h" ou "23:30". */
   retake: string;
+  /** Recarregar acima de tantos MB (0 = sem limite). */
+  reload_mem_mb: number;
 };
 type Settings = { notifications: boolean; layout: string };
 
@@ -56,6 +58,7 @@ const editName = $<HTMLInputElement>("edit-name");
 const editReload = $<HTMLSelectElement>("edit-reload");
 const editRetake = $<HTMLSelectElement>("edit-retake");
 const editRetakeAt = $<HTMLInputElement>("edit-retake-at");
+const editMem = $<HTMLSelectElement>("edit-mem");
 const notifyBtn = $<HTMLButtonElement>("notify-btn");
 const muteAllBtn = $<HTMLButtonElement>("mute-all-btn");
 const reloadAllBtn = $<HTMLButtonElement>("reload-all-btn");
@@ -151,6 +154,7 @@ function openEditor(acc: Account) {
   editRetake.value = at ? "at" : retake;
   editRetakeAt.value = at ? retake : "07:00";
   editRetakeAt.hidden = !at;
+  editMem.value = String(acc.reload_mem_mb ?? 0);
   render();
   editName.focus();
   editName.select();
@@ -216,6 +220,17 @@ function endDrag(e: PointerEvent) {
   }
   render(); // inclui o que chegou durante o arraste (ex.: status de conta)
 }
+// Roda do mouse rola a faixa de chips de lado (quando não cabem todos).
+chipsEl.addEventListener(
+  "wheel",
+  (e) => {
+    if (Math.abs(e.deltaY) <= Math.abs(e.deltaX) || chipsEl.scrollWidth <= chipsEl.clientWidth) return;
+    chipsEl.scrollLeft += e.deltaY;
+    e.preventDefault();
+  },
+  { passive: false },
+);
+
 // Na janela: o botão pode ser solto fora da barra de chips.
 window.addEventListener("pointerup", endDrag);
 window.addEventListener("pointercancel", endDrag);
@@ -262,7 +277,8 @@ function render() {
         : `${acc.url}\nClique para expandir` +
           (i < 9 ? ` (Ctrl+${i + 1})` : "") +
           (hours ? `\nRecarrega a cada ${hours} ${hours === 1 ? "hora" : "horas"}` : "") +
-          (acc.retake ? `\nSe for aberta em outro lugar, volta ${retakeLabel(acc.retake)}` : "");
+          (acc.retake ? `\nSe for aberta em outro lugar, volta ${retakeLabel(acc.retake)}` : "") +
+          (acc.reload_mem_mb ? `\nRecarrega se passar de ${formatMem(acc.reload_mem_mb * 1024 * 1024)}` : "");
       name.addEventListener("click", () => {
         if (!suppressClick && !acc.paused) setFocus(focused === acc.id ? null : acc.id);
       });
@@ -551,9 +567,12 @@ editForm.addEventListener("submit", async (e) => {
   if (!editing) return;
   const updated = await call<Account>("update_account", {
     id: editing.id,
-    name: editName.value,
-    reloadHours: Number(editReload.value),
-    retake: editRetake.value === "at" ? editRetakeAt.value : editRetake.value,
+    edit: {
+      name: editName.value,
+      reloadHours: Number(editReload.value),
+      retake: editRetake.value === "at" ? editRetakeAt.value : editRetake.value,
+      reloadMemMb: Number(editMem.value),
+    },
   });
   if (!updated) return;
   editing = null;
@@ -582,6 +601,8 @@ call<StatusEvent[]>("list_statuses").then((list) => {
   for (const st of list ?? []) if (!statuses.has(st.id)) statuses.set(st.id, st);
   render();
 });
+
+call<boolean>("uso_suportado").then((ok) => ($<HTMLLabelElement>("edit-mem-field").hidden = !ok));
 
 loadSettings();
 refresh();
