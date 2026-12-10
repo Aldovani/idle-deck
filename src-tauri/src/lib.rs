@@ -23,6 +23,7 @@ use tauri::{
 mod atalhos;
 mod atualizacao;
 mod backup;
+mod historico;
 mod jogo;
 mod layout;
 mod links;
@@ -254,6 +255,9 @@ pub(crate) fn emit_status(app: &AppHandle, id: &str, status: &'static str, detai
     }
     if let Some(monitor) = app.try_state::<Monitor>() {
         monitor.record(app, id, status, detail.as_deref());
+    }
+    if let Some(hist) = app.try_state::<historico::Historico>() {
+        hist.registrar(id, status, detail.as_deref());
     }
     let event = StatusEvent {
         id: id.to_string(),
@@ -523,6 +527,7 @@ fn remove_account(app: AppHandle, id: String) -> Result<(), String> {
     app.state::<Monitor>().forget(&id);
     app.state::<Jogo>().forget(&id);
     app.state::<Scheduler>().forget(&id);
+    app.state::<historico::Historico>().forget(&id);
     app.state::<LastStatus>().0.lock().unwrap().remove(&id);
     if let Some(wv) = app.get_webview(&webview_label(&id)) {
         let _ = wv.close();
@@ -713,6 +718,18 @@ fn update_account(app: AppHandle, id: String, edit: Edicao) -> Result<Account, S
     Ok(updated)
 }
 
+/// Quedas da conta, da mais nova para a mais antiga.
+#[tauri::command]
+fn historico(app: AppHandle, id: String) -> Vec<historico::Queda> {
+    app.state::<historico::Historico>().listar(&id)
+}
+
+/// Quantas quedas cada conta teve nas últimas 24 horas.
+#[tauri::command]
+fn quedas_24h(app: AppHandle) -> HashMap<String, usize> {
+    app.state::<historico::Historico>().ultimas_24h()
+}
+
 /// Altura da barra: a do painel de edição enquanto ele está aberto, ou `None`
 /// para voltar à normal.
 #[tauri::command]
@@ -892,6 +909,8 @@ pub fn run() {
             get_settings,
             uso_suportado,
             set_toolbar_height,
+            historico,
+            quedas_24h,
             set_notifications,
             set_layout,
             set_paused,
@@ -916,6 +935,7 @@ pub fn run() {
             mac::prevent_app_nap();
 
             app.manage(LastStatus::default());
+            app.manage(historico::Historico::new(data_dir.join("historico.json")));
             app.manage(memoria::Memoria::default());
             app.manage(pausa::Pausa::default());
             monitor::on_click(app.handle());

@@ -66,6 +66,7 @@ const editPauseTimes = $<HTMLSpanElement>("edit-pause-times");
 const editPauseDe = $<HTMLInputElement>("edit-pause-de");
 const editPauseAte = $<HTMLInputElement>("edit-pause-ate");
 const editTitle = $<HTMLSpanElement>("edit-title");
+const editQuedas = $<HTMLOListElement>("edit-quedas");
 const barEl = document.querySelector<HTMLElement>(".bar")!;
 const notifyBtn = $<HTMLButtonElement>("notify-btn");
 const muteAllBtn = $<HTMLButtonElement>("mute-all-btn");
@@ -157,6 +158,69 @@ editRetake.addEventListener("change", () => {
   if (!editRetakeAt.hidden) editRetakeAt.focus();
 });
 
+type Queda = { inicio: number; fim: number | null; status: Status; detalhe: string | null };
+/** Quedas de cada conta nas últimas 24 h (para a dica do nome). */
+let quedas24 = new Map<string, number>();
+let quedasTimer: number | undefined;
+
+function refreshQuedas() {
+  clearTimeout(quedasTimer);
+  quedasTimer = window.setTimeout(async () => {
+    const r = await call<Record<string, number>>("quedas_24h");
+    quedas24 = new Map(Object.entries(r ?? {}));
+    render();
+  }, 1000);
+}
+
+function formatDur(ms: number) {
+  const s = Math.round(ms / 1000);
+  if (s < 60) return `${s} s`;
+  const m = Math.round(s / 60);
+  if (m < 60) return `${m} min`;
+  const h = Math.floor(m / 60);
+  return m % 60 ? `${h} h ${m % 60} min` : `${h} h`;
+}
+
+function formatQuando(ms: number) {
+  const d = new Date(ms);
+  const hm = d.toLocaleTimeString("pt-BR", { hour: "2-digit", minute: "2-digit" });
+  const hoje = new Date();
+  if (d.toDateString() === hoje.toDateString()) return `hoje ${hm}`;
+  const ontem = new Date(hoje.getTime() - 86400000);
+  if (d.toDateString() === ontem.toDateString()) return `ontem ${hm}`;
+  return `${d.toLocaleDateString("pt-BR", { day: "2-digit", month: "2-digit" })} ${hm}`;
+}
+
+async function loadHistorico(acc: Account) {
+  const list = (await call<Queda[]>("historico", { id: acc.id })) ?? [];
+  if (editing?.id !== acc.id) return;
+  if (list.length === 0) {
+    const li = document.createElement("li");
+    li.className = "vazio";
+    li.textContent = "Nenhuma queda registrada.";
+    editQuedas.replaceChildren(li);
+  } else {
+    editQuedas.replaceChildren(
+      ...list.map((q) => {
+        const li = document.createElement("li");
+        const quando = document.createElement("span");
+        quando.className = "quando";
+        quando.textContent = formatQuando(q.inicio);
+        const motivo = document.createElement("span");
+        motivo.className = "motivo";
+        motivo.textContent = (STATUS_LABEL[q.status] ?? q.status) + (q.detalhe ? `: ${q.detalhe}` : "");
+        motivo.title = motivo.textContent;
+        const dur = document.createElement("span");
+        dur.className = "dur";
+        dur.textContent = q.fim === null ? "ainda fora" : formatDur(q.fim - q.inicio);
+        li.append(quando, motivo, dur);
+        return li;
+      }),
+    );
+  }
+  syncBarHeight();
+}
+
 function openEditor(acc: Account) {
   form.hidden = true;
   editing = acc;
@@ -173,6 +237,8 @@ function openEditor(acc: Account) {
   editPauseDe.value = de && ate ? de : "23:00";
   editPauseAte.value = ate ?? "07:00";
   editPauseTimes.hidden = !ate;
+  editQuedas.replaceChildren();
+  loadHistorico(acc);
   render();
   editName.focus();
   editName.select();
@@ -312,7 +378,8 @@ function render() {
           (hours ? `\nRecarrega a cada ${hours} ${hours === 1 ? "hora" : "horas"}` : "") +
           (acc.retake ? `\nSe for aberta em outro lugar, volta ${retakeLabel(acc.retake)}` : "") +
           (acc.reload_mem_mb ? `\nRecarrega se passar de ${formatMem(acc.reload_mem_mb * 1024 * 1024)}` : "") +
-          (acc.pause_at ? `\nDorme das ${acc.pause_at.replace("-", " às ")}` : "");
+          (acc.pause_at ? `\nDorme das ${acc.pause_at.replace("-", " às ")}` : "") +
+          (quedas24.get(acc.id) ? `\n${quedas24.get(acc.id)} ${quedas24.get(acc.id) === 1 ? "queda" : "quedas"} nas últimas 24 h (veja no ⚙)` : "");
       name.addEventListener("click", () => {
         if (!suppressClick && !acc.paused) setFocus(focused === acc.id ? null : acc.id);
       });
@@ -625,6 +692,7 @@ listen("accounts-changed", () => refresh());
 
 listen<StatusEvent>("account-status", ({ payload }) => {
   statuses.set(payload.id, payload);
+  refreshQuedas();
   render();
 });
 
@@ -644,3 +712,4 @@ call<boolean>("uso_suportado").then((ok) => ($<HTMLLabelElement>("edit-mem-field
 
 loadSettings();
 refresh();
+refreshQuedas();

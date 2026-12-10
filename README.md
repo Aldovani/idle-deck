@@ -10,6 +10,7 @@ Navegador multi-conta para jogos idle, para Linux, Windows e macOS (Tauri 2).
 - **Memória e CPU por conta** (Linux): cada conta mostra quanto gasta (ex.: `320 MB · 4%`), atualizado a cada 5 s; a dica traz o total de todas. CPU acima de 50% de um núcleo fica em amarelo.
 - **Recarga por memória** (Linux): no ⚙ da conta, recarregar quando a página passar de 500 MB a 4 GB. Reinicia o processo da página (uma recarga simples não devolve a memória), só depois de 15 s acima do limite e no máximo uma vez a cada 10 min.
 - **Zoom por conta**: botões − / + em cada conta (25% a 200%), salvo junto com a conta. Útil para caber jogos de tamanho fixo na grade.
+- **Histórico de quedas**: cada conta guarda quando caiu, por quê e quanto tempo ficou fora (últimas 100). A lista aparece no ⚙ da conta, e a dica do nome mostra quantas quedas houve nas últimas 24 h.
 - **Notificações**: aviso do sistema quando uma conta fica mais de 2 minutos fora do ar, quando volta, e quando cai 3 vezes em 10 minutos. Clicar no aviso abre a janela com aquela conta expandida. Liga/desliga pelo sino 🔔 na barra.
 - **Recarga programada**: cada conta pode recarregar sozinha a cada 1–24 horas (botão ⚙ da conta), para o jogo não ficar lento depois de muitas horas aberto. O ⚙ abre um painel com as opções da conta (nome, recargas, retomada, pausa programada).
 - **Bandeja do sistema**: fechar a janela deixa o app rodando na bandeja (as contas continuam ativas). Menu: mostrar, recarregar todas as contas, abrir com o sistema, sair.
@@ -105,6 +106,7 @@ com pastas próprias (`...desktop.dev`), e nunca tocam nas contas do app instala
 - Sessões (logins) por conta: `~/.local/share/app.idledeck.desktop/sessions/<id>/`
 - Backups da lista de contas: `~/.local/share/app.idledeck.desktop/backups/accounts-<data em ms>.json`.
   Para voltar uma versão manualmente: feche o app (Sair, na bandeja) e copie o backup por cima do `accounts.json`.
+- Histórico de quedas: `~/.local/share/app.idledeck.desktop/historico.json`
 
 Remover uma conta pelo app apaga também a sessão dela.
 
@@ -119,6 +121,7 @@ Remover uma conta pelo app apaga também a sessão dela.
 | `src-tauri/src/monitor.rs` | Saúde das contas e notificações (fora do ar, voltou, queda repetida, precisa de você) |
 | `src-tauri/src/jogo.rs`, `jogos.js` | Estado dentro do jogo em sites conhecidos (pokeidle.io): sem conexão, conta tomada, login (com testes) |
 | `src-tauri/src/schedule.rs` | Recarga programada por conta |
+| `src-tauri/src/historico.rs` | Histórico de quedas por conta (com testes) |
 | `src-tauri/src/pausa.rs` | Pausa programada por horário (com testes) |
 | `src-tauri/src/retomar.rs` | Quando retomar uma conta aberta em outro lugar (com testes) |
 | `src-tauri/src/atalhos.rs`, `atalhos.js` | Atalhos de teclado, inclusive com o foco dentro do jogo (com testes) |
