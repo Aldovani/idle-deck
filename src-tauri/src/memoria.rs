@@ -19,7 +19,7 @@ use tauri::{AppHandle, Manager};
 
 use crate::{emit_status, AppState};
 
-/// Uso de uma conta (medido em `uso.rs`, por enquanto só no Linux).
+/// Uso de uma conta (medido em `uso.rs` no Linux e em `uso_nativo.rs` no Windows e no macOS).
 #[derive(Clone, Serialize, Debug, PartialEq)]
 pub struct Uso {
     pub id: String,
@@ -37,7 +37,6 @@ const SEGUIDAS: u32 = 3;
 const INTERVALO: Duration = Duration::from_secs(10 * 60);
 
 #[derive(Default)]
-#[cfg_attr(not(target_os = "linux"), allow(dead_code))]
 struct Conta {
     acima: u32,
     ultima: Option<Instant>,
@@ -58,7 +57,6 @@ pub fn fmt_mb(mb: u32) -> String {
     }
 }
 
-#[cfg_attr(not(target_os = "linux"), allow(dead_code))]
 impl Memoria {
     /// Contas a recarregar agora, com o limite que passaram. `limites` tem o
     /// limite (MB) de cada conta ativa; quem não está nele é esquecido.
@@ -86,7 +84,6 @@ impl Memoria {
 }
 
 /// Chamado a cada medição.
-#[cfg_attr(not(target_os = "linux"), allow(dead_code))]
 pub fn verificar(app: &AppHandle, usos: &[Uso]) {
     let limites: HashMap<String, u32> = app
         .state::<AppState>()
@@ -103,7 +100,9 @@ pub fn verificar(app: &AppHandle, usos: &[Uso]) {
         eprintln!("[idle-deck] conta {id}: passou de {}, reiniciando a página", fmt_mb(limite));
         emit_status(app, &id, "loading", Some(format!("passou de {}, liberando a memória", fmt_mb(limite))));
         app.state::<crate::Scheduler>().touch(&id);
-        // Recarregar não basta: o processo da página guarda a memória da antiga.
+        // Recarregar não basta no Linux: o processo da página guarda a memória da
+        // antiga. No Windows e no macOS, por enquanto, só recarrega (não testado
+        // se a memória volta toda).
         #[cfg(target_os = "linux")]
         crate::platform::restart_page(&wv, &id);
         #[cfg(not(target_os = "linux"))]

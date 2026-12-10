@@ -36,6 +36,8 @@ mod transferir;
 mod tray;
 #[cfg(target_os = "linux")]
 mod uso;
+#[cfg(any(target_os = "windows", target_os = "macos"))]
+mod uso_nativo;
 
 #[cfg(target_os = "linux")]
 mod linux;
@@ -747,12 +749,6 @@ fn set_toolbar_height(app: AppHandle, height: Option<f64>) {
     relayout(&app);
 }
 
-/// Se este sistema mede memória/CPU por conta (e aceita o limite de memória).
-#[tauri::command]
-fn uso_suportado() -> bool {
-    cfg!(target_os = "linux")
-}
-
 #[tauri::command]
 fn get_settings(state: State<'_, AppState>) -> Settings {
     state.settings.lock().unwrap().clone()
@@ -917,7 +913,6 @@ pub fn run() {
             set_zoom,
             update_account,
             get_settings,
-            uso_suportado,
             set_toolbar_height,
             historico,
             quedas_24h,
@@ -961,6 +956,8 @@ pub fn run() {
             jogo::start(app.handle().clone());
             #[cfg(target_os = "linux")]
             uso::start(app.handle().clone(), sessions_dir.clone());
+            #[cfg(any(target_os = "windows", target_os = "macos"))]
+            uso_nativo::start(app.handle().clone());
             app.manage(AppState {
                 accounts: Mutex::new(accounts.clone()),
                 settings: Mutex::new(settings),

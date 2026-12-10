@@ -701,6 +701,12 @@ listen<StatusEvent>("account-status", ({ payload }) => {
 listen<Usage[]>("account-usage", ({ payload }) => {
   usage.clear();
   for (const u of payload) usage.set(u.id, u);
+  // O limite de memória só aparece onde a medição funciona de verdade.
+  const memField = $<HTMLDivElement>("edit-mem-field");
+  if (payload.length > 0 && memField.hidden) {
+    memField.hidden = false;
+    syncBarHeight();
+  }
   renderUsage();
 });
 
@@ -709,8 +715,6 @@ call<StatusEvent[]>("list_statuses").then((list) => {
   for (const st of list ?? []) if (!statuses.has(st.id)) statuses.set(st.id, st);
   render();
 });
-
-call<boolean>("uso_suportado").then((ok) => ($<HTMLLabelElement>("edit-mem-field").hidden = !ok));
 
 loadSettings();
 refresh();
