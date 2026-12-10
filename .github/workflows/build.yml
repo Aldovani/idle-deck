@@ -1,11 +1,10 @@
 name: build
 
-# Gera os instaladores. Roda manualmente (aba Actions > build > Run workflow)
-# ou ao publicar uma tag de versão (ex.: v0.2.0).
+# Gera os instaladores somente quando há push na branch main
+# (ex.: ao fazer merge da develop na main).
 on:
-  workflow_dispatch:
   push:
-    tags: ["v*"]
+    branches: [main]
 
 jobs:
   build:

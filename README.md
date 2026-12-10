@@ -30,7 +30,7 @@ ou rode `xattr -cr "/Applications/Idle Deck.app"`.
 ## Instaladores
 
 O workflow `.github/workflows/build.yml` gera os instaladores do Windows (`.exe`/`.msi`), do macOS (`.dmg` universal) e do Linux (`.deb`/`.AppImage`).
-Ele roda pela aba **Actions > build > Run workflow** ou ao publicar uma tag `v*`. Os arquivos ficam nos artefatos da execução.
+Ele roda **somente no push para a branch `main`**: o desenvolvimento acontece na `develop`, e o merge na `main` gera os instaladores. Os arquivos ficam nos artefatos da execução.
 
 ## Requisitos para compilar no Linux (Ubuntu/Debian)
 
