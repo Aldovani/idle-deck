@@ -61,7 +61,8 @@ html, body {
 .dot { width: 8px; height: 8px; border-radius: 50%; background: var(--muted); flex: none; }
 .dot.ok { background: var(--ok); }
 .dot.loading { background: var(--accent); }
-.dot.retrying, .dot.frozen { background: var(--warn); }
+.dot.retrying, .dot.frozen, .dot.waiting { background: var(--warn); }
+.dot.taken, .dot.blocked, .dot.login { background: var(--bad); box-shadow: 0 0 0 2px color-mix(in srgb, var(--bad) 35%, transparent); }
 .dot.crashed { background: var(--bad); }
 
 button {

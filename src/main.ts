@@ -6,7 +6,16 @@ type Settings = { notifications: boolean };
 
 /** Níveis de zoom oferecidos pelos botões − e +. */
 const ZOOM_STEPS = [0.25, 0.33, 0.5, 0.67, 0.75, 0.8, 0.9, 1, 1.1, 1.25, 1.5, 1.75, 2];
-type Status = "loading" | "ok" | "retrying" | "crashed" | "frozen";
+type Status =
+  | "loading"
+  | "ok"
+  | "retrying"
+  | "crashed"
+  | "frozen"
+  | "waiting"
+  | "taken"
+  | "blocked"
+  | "login";
 type StatusEvent = { id: string; status: Status; detail: string | null };
 
 const STATUS_LABEL: Record<Status, string> = {
@@ -15,6 +24,10 @@ const STATUS_LABEL: Record<Status, string> = {
   retrying: "Sem conexão, tentando de novo",
   crashed: "Caiu, recarregando",
   frozen: "Travou, recarregando",
+  waiting: "O jogo está esperando",
+  taken: "Aberta em outro lugar",
+  blocked: "Parada por um aviso do jogo",
+  login: "Precisa entrar na conta",
 };
 
 const $ = <T extends HTMLElement>(id: string) => document.getElementById(id) as T;

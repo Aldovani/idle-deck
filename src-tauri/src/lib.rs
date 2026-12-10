@@ -8,6 +8,7 @@ use std::{
 use serde::{Deserialize, Serialize};
 use tauri_plugin_opener::OpenerExt;
 
+use jogo::Jogo;
 use monitor::Monitor;
 use tauri::{
     webview::{NewWindowResponse, WebviewBuilder},
@@ -16,6 +17,7 @@ use tauri::{
     WindowEvent,
 };
 
+mod jogo;
 mod links;
 mod monitor;
 mod tray;
@@ -149,6 +151,11 @@ pub(crate) fn account_url(app: &AppHandle, id: &str) -> Option<String> {
 pub(crate) fn emit_status(app: &AppHandle, id: &str, status: &'static str, detail: Option<String>) {
     #[cfg(debug_assertions)]
     eprintln!("[idle-deck] conta {id}: {status} {}", detail.as_deref().unwrap_or(""));
+    if status == "loading" {
+        if let Some(jogo) = app.try_state::<Jogo>() {
+            jogo.reset(id);
+        }
+    }
     if let Some(monitor) = app.try_state::<Monitor>() {
         monitor.record(app, id, status, detail.as_deref());
     }
@@ -206,6 +213,7 @@ fn spawn_account(app: &AppHandle, window: &Window, acc: &Account) -> Result<(), 
     #[allow(unused_mut)]
     let mut builder = WebviewBuilder::new(webview_label(&acc.id), WebviewUrl::External(url))
         .initialization_script_for_all_frames(KEEPALIVE_JS)
+        .initialization_script(jogo::script())
         // Novas janelas: login e o próprio jogo abrem dentro do app (com a sessão
         // da conta); links para outros sites abrem no navegador padrão.
         .on_new_window(move |target, _| {
@@ -398,6 +406,7 @@ fn remove_account(app: AppHandle, id: String) -> Result<(), String> {
         state.save(&accounts)?;
     }
     app.state::<Monitor>().forget(&id);
+    app.state::<Jogo>().forget(&id);
     if let Some(wv) = app.get_webview(&webview_label(&id)) {
         let _ = wv.close();
     }
@@ -595,6 +604,8 @@ pub fn run() {
 
             app.manage(Monitor::default());
             monitor::start(app.handle().clone());
+            app.manage(Jogo::default());
+            jogo::start(app.handle().clone());
             app.manage(AppState {
                 accounts: Mutex::new(accounts.clone()),
                 settings: Mutex::new(settings),
