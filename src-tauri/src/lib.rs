@@ -6,12 +6,15 @@ use std::{
 };
 
 use serde::{Deserialize, Serialize};
+use tauri_plugin_opener::OpenerExt;
 use tauri::{
     webview::{NewWindowResponse, WebviewBuilder},
     window::WindowBuilder,
     AppHandle, Emitter, LogicalPosition, LogicalSize, Manager, State, Url, WebviewUrl, Window,
     WindowEvent,
 };
+
+mod links;
 
 #[cfg(target_os = "linux")]
 mod linux;
@@ -149,12 +152,30 @@ fn normalize_url(raw: &str) -> Result<Url, String> {
 /// Cria o webview isolado de uma conta dentro da janela principal.
 fn spawn_account(app: &AppHandle, window: &Window, acc: &Account) -> Result<(), String> {
     let url = normalize_url(&acc.url)?;
+    let game_url = url.clone();
+    let opener_app = app.clone();
 
     #[allow(unused_mut)]
     let mut builder = WebviewBuilder::new(webview_label(&acc.id), WebviewUrl::External(url))
         .initialization_script_for_all_frames(KEEPALIVE_JS)
-        // Popups (ex.: login via OAuth) abrem numa janela que compartilha a sessão.
-        .on_new_window(|_, _| NewWindowResponse::Allow);
+        // Novas janelas: login e o próprio jogo abrem dentro do app (com a sessão
+        // da conta); links para outros sites abrem no navegador padrão.
+        .on_new_window(move |target, _| {
+            let external = links::open_externally(&game_url, &target);
+            #[cfg(debug_assertions)]
+            eprintln!(
+                "[idle-deck] nova janela {target} -> {}",
+                if external { "navegador padrão" } else { "dentro do app" }
+            );
+            if external {
+                if let Err(e) = opener_app.opener().open_url(target.as_str(), None::<&str>) {
+                    eprintln!("[idle-deck] não consegui abrir {target} no navegador: {e}");
+                }
+                NewWindowResponse::Deny
+            } else {
+                NewWindowResponse::Allow
+            }
+        });
 
     // Sessão separada por conta: cookies, localStorage e IndexedDB próprios.
     #[cfg(target_os = "windows")]
@@ -394,6 +415,7 @@ fn set_focus_account(app: AppHandle, id: Option<String>) {
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     tauri::Builder::default()
+        .plugin(tauri_plugin_opener::init())
         .invoke_handler(tauri::generate_handler![
             list_accounts,
             add_account,

@@ -15,6 +15,8 @@ tauri-build = { version = "2", features = [] }
 tauri = { version = "2.13", features = ["unstable"] }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
+tauri-plugin-opener = "2.7"
+psl = "2"
 
 [profile.release]
 codegen-units = 1
