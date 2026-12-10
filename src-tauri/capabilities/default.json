@@ -1,0 +1,7 @@
+{
+  "$schema": "../gen/schemas/desktop-schema.json",
+  "identifier": "toolbar",
+  "description": "Somente a barra de controle local tem acesso ao IPC. As páginas dos jogos não têm.",
+  "webviews": ["toolbar"],
+  "permissions": ["core:default"]
+}

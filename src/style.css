@@ -1,0 +1,113 @@
+:root {
+  --bg: #15171c;
+  --panel: #1d2027;
+  --chip: #262a33;
+  --chip-hover: #2f3440;
+  --text: #e6e8ee;
+  --muted: #8b92a3;
+  --accent: #5b8cff;
+  --ok: #3ecf7a;
+  --warn: #f0b429;
+  --bad: #ef5a5a;
+  color-scheme: dark;
+}
+
+* { box-sizing: border-box; }
+
+html, body {
+  margin: 0;
+  height: 100%;
+  background: var(--bg);
+  color: var(--text);
+  font: 13px/1.4 system-ui, -apple-system, "Segoe UI", Ubuntu, sans-serif;
+  user-select: none;
+  overflow: hidden;
+}
+
+.bar {
+  height: 52px;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 0 10px;
+  background: var(--panel);
+  border-bottom: 1px solid #000;
+}
+
+.brand { font-weight: 700; letter-spacing: 0.02em; white-space: nowrap; }
+
+.chips {
+  flex: 1;
+  display: flex;
+  gap: 6px;
+  overflow-x: auto;
+  scrollbar-width: thin;
+  min-width: 0;
+}
+
+.chip {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  padding: 3px 4px 3px 9px;
+  background: var(--chip);
+  border-radius: 8px;
+  white-space: nowrap;
+  border: 1px solid transparent;
+}
+.chip.focused { border-color: var(--accent); }
+.chip .name { max-width: 160px; overflow: hidden; text-overflow: ellipsis; cursor: pointer; }
+
+.dot { width: 8px; height: 8px; border-radius: 50%; background: var(--muted); flex: none; }
+.dot.ok { background: var(--ok); }
+.dot.loading { background: var(--accent); }
+.dot.retrying, .dot.frozen { background: var(--warn); }
+.dot.crashed { background: var(--bad); }
+
+button {
+  font: inherit;
+  color: var(--text);
+  background: transparent;
+  border: 0;
+  border-radius: 6px;
+  padding: 4px 7px;
+  cursor: pointer;
+}
+button:hover { background: var(--chip-hover); }
+button.primary { background: var(--accent); color: #fff; padding: 6px 12px; }
+button.primary:hover { filter: brightness(1.1); }
+button.danger { color: var(--bad); }
+.chip button { padding: 2px 6px; color: var(--muted); }
+.chip button:hover { color: var(--text); }
+
+.actions { display: flex; gap: 6px; }
+
+.add-form { flex: 1; display: flex; gap: 6px; }
+.add-form[hidden] { display: none; }
+.add-form input {
+  font: inherit;
+  color: var(--text);
+  background: var(--bg);
+  border: 1px solid #333846;
+  border-radius: 6px;
+  padding: 6px 8px;
+  outline: none;
+}
+.add-form input:focus { border-color: var(--accent); }
+#add-name { width: 170px; }
+#add-url { flex: 1; min-width: 160px; }
+
+.error {
+  position: fixed;
+  top: 52px;
+  left: 0;
+  right: 0;
+  margin: 0;
+  padding: 6px 12px;
+  background: var(--bad);
+  color: #fff;
+}
+
+.empty { max-width: 560px; margin: 12vh auto 0; padding: 0 16px; color: var(--muted); }
+.empty h1 { color: var(--text); font-size: 22px; }
+.empty li { margin: 4px 0; }

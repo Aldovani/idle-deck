@@ -1,0 +1,442 @@
+use std::{
+    fs,
+    path::PathBuf,
+    sync::Mutex,
+    time::{Duration, SystemTime, UNIX_EPOCH},
+};
+
+use serde::{Deserialize, Serialize};
+use tauri::{
+    webview::{NewWindowResponse, WebviewBuilder},
+    window::WindowBuilder,
+    AppHandle, Emitter, LogicalPosition, LogicalSize, Manager, State, Url, WebviewUrl, Window,
+    WindowEvent,
+};
+
+#[cfg(target_os = "linux")]
+mod linux;
+#[cfg(target_os = "linux")]
+use linux as platform;
+#[cfg(target_os = "windows")]
+mod win;
+#[cfg(target_os = "windows")]
+use win as platform;
+
+/// Altura da barra de controle no topo da janela (px lógicos).
+const TOOLBAR_HEIGHT: f64 = 52.0;
+/// Espaço entre as contas na grade (px lógicos).
+const GAP: f64 = 2.0;
+const KEEPALIVE_JS: &str = include_str!("keepalive.js");
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct Account {
+    pub id: String,
+    pub name: String,
+    pub url: String,
+    #[serde(default)]
+    pub muted: bool,
+}
+
+#[derive(Debug, Clone, Serialize)]
+pub struct StatusEvent {
+    pub id: String,
+    /// "loading" | "ok" | "retrying" | "crashed" | "frozen"
+    pub status: &'static str,
+    pub detail: Option<String>,
+}
+
+struct AppState {
+    accounts: Mutex<Vec<Account>>,
+    /// Conta expandida ocupando a área toda (as outras continuam rodando).
+    focused: Mutex<Option<String>>,
+    store_file: PathBuf,
+    /// Sessões por conta (Linux). No Windows as sessões são perfis do WebView2.
+    #[cfg_attr(target_os = "windows", allow(dead_code))]
+    sessions_dir: PathBuf,
+}
+
+impl AppState {
+    fn save(&self, accounts: &[Account]) -> Result<(), String> {
+        let json = serde_json::to_string_pretty(accounts).map_err(|e| e.to_string())?;
+        let tmp = self.store_file.with_extension("json.tmp");
+        fs::write(&tmp, json).map_err(|e| e.to_string())?;
+        fs::rename(&tmp, &self.store_file).map_err(|e| e.to_string())
+    }
+}
+
+pub(crate) fn webview_label(id: &str) -> String {
+    format!("acc-{id}")
+}
+
+pub(crate) fn emit_status(app: &AppHandle, id: &str, status: &'static str, detail: Option<String>) {
+    #[cfg(debug_assertions)]
+    eprintln!("[idle-deck] conta {id}: {status} {}", detail.as_deref().unwrap_or(""));
+    let _ = app.emit_to(
+        "toolbar",
+        "account-status",
+        StatusEvent {
+            id: id.to_string(),
+            status,
+            detail,
+        },
+    );
+}
+
+/// Página exibida na conta enquanto não há conexão.
+pub(crate) fn offline_page(error: &str, retry_in: Duration) -> String {
+    let error = error
+        .replace('&', "&amp;")
+        .replace('<', "&lt;")
+        .replace('>', "&gt;");
+    format!(
+        r#"<!doctype html><meta charset="utf-8"><title>Sem conexão</title>
+<body style="margin:0;height:100vh;display:grid;place-items:center;background:#15171c;color:#e6e8ee;font:14px system-ui,sans-serif;text-align:center">
+<div><div style="font-size:18px;font-weight:600;margin-bottom:6px">Sem conexão</div>
+<div style="color:#8b92a3;max-width:420px;padding:0 16px">{error}</div>
+<div style="margin-top:12px;color:#f0b429">Nova tentativa em <span id="s">{secs}</span>s</div></div>
+<script>let s={secs};setInterval(()=>{{if(s>0)document.getElementById("s").textContent=--s}},1000)</script>"#,
+        secs = retry_in.as_secs()
+    )
+}
+
+fn normalize_url(raw: &str) -> Result<Url, String> {
+    let raw = raw.trim();
+    if raw.is_empty() {
+        return Err("Informe a URL do jogo".into());
+    }
+    let with_scheme = if raw.contains("://") {
+        raw.to_string()
+    } else {
+        format!("https://{raw}")
+    };
+    let url = Url::parse(&with_scheme).map_err(|e| format!("URL inválida: {e}"))?;
+    match url.scheme() {
+        "http" | "https" => Ok(url),
+        s => Err(format!("Esquema não suportado: {s}")),
+    }
+}
+
+/// Cria o webview isolado de uma conta dentro da janela principal.
+fn spawn_account(app: &AppHandle, window: &Window, acc: &Account) -> Result<(), String> {
+    let url = normalize_url(&acc.url)?;
+
+    #[allow(unused_mut)]
+    let mut builder = WebviewBuilder::new(webview_label(&acc.id), WebviewUrl::External(url))
+        .initialization_script_for_all_frames(KEEPALIVE_JS)
+        // Popups (ex.: login via OAuth) abrem numa janela que compartilha a sessão.
+        .on_new_window(|_, _| NewWindowResponse::Allow);
+
+    // Sessão separada por conta: cookies, localStorage e IndexedDB próprios.
+    #[cfg(target_os = "windows")]
+    {
+        builder = builder
+            .profile_identifier(win::profile_id(&acc.id))
+            .additional_browser_args(win::BROWSER_ARGS);
+    }
+    #[cfg(not(target_os = "windows"))]
+    {
+        let data_dir = app.state::<AppState>().sessions_dir.join(&acc.id);
+        fs::create_dir_all(&data_dir).map_err(|e| e.to_string())?;
+        builder = builder.data_directory(data_dir);
+    }
+
+    let webview = window
+        .add_child(
+            builder,
+            LogicalPosition::new(0.0, TOOLBAR_HEIGHT),
+            LogicalSize::new(200.0, 200.0),
+        )
+        .map_err(|e| e.to_string())?;
+
+    #[cfg(any(target_os = "linux", target_os = "windows"))]
+    platform::attach_watchdog(app.clone(), &webview, acc.id.clone(), acc.muted);
+    #[cfg(not(any(target_os = "linux", target_os = "windows")))]
+    let _ = webview;
+
+    Ok(())
+}
+
+/// Fecha e recria o webview de uma conta (página travada sem recuperação).
+/// Bloqueia: chamar fora da thread principal.
+#[cfg(target_os = "windows")]
+pub(crate) fn respawn_account(app: &AppHandle, id: &str) {
+    let label = webview_label(id);
+    if let Some(wv) = app.get_webview(&label) {
+        let _ = wv.close();
+    }
+    for _ in 0..50 {
+        if app.get_webview(&label).is_none() {
+            break;
+        }
+        std::thread::sleep(Duration::from_millis(100));
+    }
+    let acc = app
+        .state::<AppState>()
+        .accounts
+        .lock()
+        .unwrap()
+        .iter()
+        .find(|a| a.id == id)
+        .cloned();
+    let (Some(acc), Some(window)) = (acc, app.get_window("main")) else { return };
+    if let Err(e) = spawn_account(app, &window, &acc) {
+        eprintln!("[idle-deck] falha ao recriar conta {}: {e}", acc.name);
+    }
+    relayout(app);
+}
+
+/// Reposiciona a barra e as contas de acordo com o tamanho atual da janela.
+fn relayout(app: &AppHandle) {
+    let Some(window) = app.get_window("main") else { return };
+    let (Ok(scale), Ok(size)) = (window.scale_factor(), window.inner_size()) else { return };
+    let size = size.to_logical::<f64>(scale);
+
+    let state = app.state::<AppState>();
+    let accounts = state.accounts.lock().unwrap().clone();
+    let focused = state.focused.lock().unwrap().clone();
+
+    // Sem contas, a barra ocupa a janela inteira para mostrar o estado vazio.
+    if let Some(toolbar) = app.get_webview("toolbar") {
+        let h = if accounts.is_empty() { size.height } else { TOOLBAR_HEIGHT };
+        let _ = toolbar.set_position(LogicalPosition::new(0.0, 0.0));
+        let _ = toolbar.set_size(LogicalSize::new(size.width, h));
+    }
+    let area_w = size.width.max(1.0);
+    let area_h = (size.height - TOOLBAR_HEIGHT).max(1.0);
+
+    let focused = focused.filter(|f| accounts.iter().any(|a| &a.id == f));
+    if let Some(focused) = focused {
+        for acc in &accounts {
+            let Some(wv) = app.get_webview(&webview_label(&acc.id)) else { continue };
+            if acc.id == focused {
+                let _ = wv.set_position(LogicalPosition::new(0.0, TOOLBAR_HEIGHT));
+                let _ = wv.set_size(LogicalSize::new(area_w, area_h));
+            } else {
+                // Encolhida para 1px, mas mapeada: continua rodando normalmente.
+                let _ = wv.set_position(LogicalPosition::new(size.width - 1.0, size.height - 1.0));
+                let _ = wv.set_size(LogicalSize::new(1.0, 1.0));
+            }
+        }
+        return;
+    }
+
+    let n = accounts.len();
+    if n == 0 {
+        return;
+    }
+    let cols = (n as f64).sqrt().ceil() as usize;
+    let rows = n.div_ceil(cols);
+    let cell_w = (area_w - GAP * (cols as f64 - 1.0)) / cols as f64;
+    let cell_h = (area_h - GAP * (rows as f64 - 1.0)) / rows as f64;
+
+    for (i, acc) in accounts.iter().enumerate() {
+        let Some(wv) = app.get_webview(&webview_label(&acc.id)) else { continue };
+        let (c, r) = (i % cols, i / cols);
+        let x = c as f64 * (cell_w + GAP);
+        let y = TOOLBAR_HEIGHT + r as f64 * (cell_h + GAP);
+        let _ = wv.set_position(LogicalPosition::new(x, y));
+        let _ = wv.set_size(LogicalSize::new(cell_w.max(1.0), cell_h.max(1.0)));
+    }
+}
+
+// ---------------------------------------------------------------- comandos
+
+#[tauri::command]
+fn list_accounts(state: State<'_, AppState>) -> Vec<Account> {
+    state.accounts.lock().unwrap().clone()
+}
+
+// async: roda fora da thread principal, que precisa ficar livre para criar o webview.
+#[tauri::command]
+async fn add_account(app: AppHandle, name: String, url: String) -> Result<Account, String> {
+    let url = normalize_url(&url)?;
+    let state = app.state::<AppState>();
+    let nanos = SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .unwrap_or_default()
+        .as_nanos();
+    let name = name.trim();
+    let acc = Account {
+        id: format!("{nanos:x}"),
+        name: if name.is_empty() {
+            url.host_str().unwrap_or("conta").to_string()
+        } else {
+            name.to_string()
+        },
+        url: url.to_string(),
+        muted: false,
+    };
+
+    let window = app.get_window("main").ok_or("janela principal não encontrada")?;
+    spawn_account(&app, &window, &acc)?;
+    {
+        let mut accounts = state.accounts.lock().unwrap();
+        accounts.push(acc.clone());
+        state.save(&accounts)?;
+    }
+    *state.focused.lock().unwrap() = None;
+    relayout(&app);
+    Ok(acc)
+}
+
+#[tauri::command]
+fn remove_account(app: AppHandle, id: String) -> Result<(), String> {
+    let state = app.state::<AppState>();
+    {
+        let mut accounts = state.accounts.lock().unwrap();
+        accounts.retain(|a| a.id != id);
+        state.save(&accounts)?;
+    }
+    if let Some(wv) = app.get_webview(&webview_label(&id)) {
+        let _ = wv.close();
+    }
+    {
+        let mut focused = state.focused.lock().unwrap();
+        if focused.as_deref() == Some(id.as_str()) {
+            *focused = None;
+        }
+    }
+    relayout(&app);
+
+    // Apaga a sessão (login, cookies) depois que o processo web encerrar.
+    #[cfg(target_os = "windows")]
+    {
+        win::detach(&id);
+        let app = app.clone();
+        std::thread::spawn(move || {
+            std::thread::sleep(Duration::from_secs(2));
+            let _ = tauri::async_runtime::block_on(app.remove_profile(win::profile_id(&id)));
+        });
+    }
+    #[cfg(not(target_os = "windows"))]
+    {
+        let dir = state.sessions_dir.join(&id);
+        std::thread::spawn(move || {
+            std::thread::sleep(Duration::from_secs(2));
+            let _ = fs::remove_dir_all(dir);
+        });
+    }
+    Ok(())
+}
+
+#[tauri::command]
+fn reload_account(app: AppHandle, id: String) -> Result<(), String> {
+    let wv = app
+        .get_webview(&webview_label(&id))
+        .ok_or("conta não encontrada")?;
+    #[cfg(any(target_os = "linux", target_os = "windows"))]
+    {
+        platform::hard_reload(&wv);
+        Ok(())
+    }
+    #[cfg(not(any(target_os = "linux", target_os = "windows")))]
+    wv.reload().map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+fn set_muted(app: AppHandle, id: String, muted: bool) -> Result<(), String> {
+    let state = app.state::<AppState>();
+    {
+        let mut accounts = state.accounts.lock().unwrap();
+        let acc = accounts
+            .iter_mut()
+            .find(|a| a.id == id)
+            .ok_or("conta não encontrada")?;
+        acc.muted = muted;
+        state.save(&accounts)?;
+    }
+    #[cfg(any(target_os = "linux", target_os = "windows"))]
+    if let Some(wv) = app.get_webview(&webview_label(&id)) {
+        platform::set_muted(&wv, muted);
+    }
+    Ok(())
+}
+
+#[tauri::command]
+fn set_focus_account(app: AppHandle, id: Option<String>) {
+    *app.state::<AppState>().focused.lock().unwrap() = id;
+    relayout(&app);
+}
+
+// ---------------------------------------------------------------- app
+
+#[cfg_attr(mobile, tauri::mobile_entry_point)]
+pub fn run() {
+    tauri::Builder::default()
+        .invoke_handler(tauri::generate_handler![
+            list_accounts,
+            add_account,
+            remove_account,
+            reload_account,
+            set_muted,
+            set_focus_account
+        ])
+        .setup(|app| {
+            let config_dir = app.path().app_config_dir()?;
+            let data_dir = app.path().app_data_dir()?;
+            fs::create_dir_all(&config_dir)?;
+            let sessions_dir = data_dir.join("sessions");
+            fs::create_dir_all(&sessions_dir)?;
+            let store_file = config_dir.join("accounts.json");
+            let accounts: Vec<Account> = fs::read_to_string(&store_file)
+                .ok()
+                .and_then(|s| serde_json::from_str(&s).ok())
+                .unwrap_or_default();
+
+            app.manage(AppState {
+                accounts: Mutex::new(accounts.clone()),
+                focused: Mutex::new(None),
+                store_file,
+                sessions_dir,
+            });
+
+            let window = WindowBuilder::new(app, "main")
+                .title("Idle Deck")
+                .inner_size(1400.0, 900.0)
+                .min_inner_size(640.0, 400.0)
+                .build()?;
+
+            let width = window
+                .inner_size()?
+                .to_logical::<f64>(window.scale_factor()?)
+                .width;
+            #[allow(unused_mut)]
+            let mut toolbar_builder =
+                WebviewBuilder::new("toolbar", WebviewUrl::App("index.html".into()));
+            // No Windows todas as views dividem o navegador e precisam dos mesmos argumentos.
+            #[cfg(target_os = "windows")]
+            {
+                toolbar_builder = toolbar_builder.additional_browser_args(win::BROWSER_ARGS);
+            }
+            let toolbar = window.add_child(
+                toolbar_builder,
+                LogicalPosition::new(0.0, 0.0),
+                LogicalSize::new(width, TOOLBAR_HEIGHT),
+            )?;
+            #[cfg(any(target_os = "linux", target_os = "windows"))]
+            platform::reload_on_crash(&toolbar);
+            #[cfg(not(any(target_os = "linux", target_os = "windows")))]
+            let _ = toolbar;
+
+            let handle = app.handle().clone();
+            for acc in &accounts {
+                if let Err(e) = spawn_account(&handle, &window, acc) {
+                    eprintln!("[idle-deck] falha ao abrir conta {}: {e}", acc.name);
+                }
+            }
+            relayout(&handle);
+
+            let h = handle.clone();
+            window.on_window_event(move |event| {
+                if matches!(
+                    event,
+                    WindowEvent::Resized(_) | WindowEvent::ScaleFactorChanged { .. }
+                ) {
+                    relayout(&h);
+                }
+            });
+            Ok(())
+        })
+        .run(tauri::generate_context!())
+        .expect("erro ao iniciar o Idle Deck");
+}

@@ -1,0 +1,44 @@
+<!doctype html>
+<html lang="pt-BR">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Idle Deck</title>
+    <link rel="stylesheet" href="/src/style.css" />
+    <script type="module" src="/src/main.ts"></script>
+  </head>
+  <body>
+    <header class="bar">
+      <div class="brand">Idle&nbsp;Deck</div>
+
+      <div class="chips" id="chips"></div>
+
+      <form class="add-form" id="add-form" hidden>
+        <input id="add-name" placeholder="Nome (ex.: Conta 2)" maxlength="40" />
+        <input id="add-url" placeholder="URL do jogo" required />
+        <button type="submit" class="primary">Adicionar</button>
+        <button type="button" id="add-cancel">Cancelar</button>
+      </form>
+
+      <div class="actions">
+        <button id="grid-btn" title="Voltar para a grade" hidden>▦ Grade</button>
+        <button id="add-btn" class="primary">+ Conta</button>
+      </div>
+    </header>
+
+    <p class="error" id="error" hidden></p>
+
+    <main class="empty" id="empty" hidden>
+      <h1>Nenhuma conta ainda</h1>
+      <p>
+        Clique em <strong>+ Conta</strong>, cole a URL do jogo e faça login.
+        Cada conta tem sua própria sessão e fica lado a lado nesta janela.
+      </p>
+      <ul>
+        <li>Continua rodando com a janela minimizada.</li>
+        <li>Se a página cair ou travar, ela recarrega sozinha.</li>
+        <li>Para usar várias contas do mesmo jogo, adicione a mesma URL mais de uma vez.</li>
+      </ul>
+    </main>
+  </body>
+</html>

@@ -1,0 +1,205 @@
+//! Recuperação automática no Linux (WebKitGTK).
+//!
+//! Cada conta ganha um "watchdog" ligado direto aos sinais nativos do WebKitGTK:
+//! - falha de rede ao carregar  -> tenta de novo com espera crescente (5s .. 120s)
+//! - processo web morreu (crash / falta de memória) -> recarrega
+//! - processo web travado por ~60s -> encerra o processo e recarrega
+
+use std::{cell::Cell, cell::RefCell, rc::Rc, time::Duration};
+
+use tauri::{AppHandle, Webview};
+use webkit2gtk::{
+    gio,
+    glib::{self, prelude::*, SourceId},
+    LoadEvent, NetworkError, PolicyError, WebProcessTerminationReason, WebViewExt,
+};
+
+use crate::{emit_status, offline_page};
+
+const ERR_IDLE: u8 = 0;
+const ERR_REQUESTED: u8 = 1;
+const ERR_LOADING: u8 = 2;
+
+/// Intervalo entre as checagens de responsividade.
+const HEALTH_INTERVAL: Duration = Duration::from_secs(10);
+/// Checagens seguidas sem resposta antes de encerrar o processo (6 x 10s = 60s).
+const FROZEN_STRIKES: u32 = 6;
+/// Espera antes de recarregar depois que o processo web morreu.
+const CRASH_RELOAD_DELAY: Duration = Duration::from_secs(2);
+
+fn retry_delay(attempt: u32) -> Duration {
+    Duration::from_secs((5u64 << attempt.min(5)).min(120))
+}
+
+pub fn set_muted(webview: &Webview, muted: bool) {
+    let _ = webview.with_webview(move |pw| pw.inner().set_is_muted(muted));
+}
+
+pub fn hard_reload(webview: &Webview) {
+    let _ = webview.with_webview(|pw| pw.inner().reload_bypass_cache());
+}
+
+/// Para a barra de controle: se o processo dela morrer, só recarrega.
+pub fn reload_on_crash(webview: &Webview) {
+    let _ = webview.with_webview(|pw| {
+        pw.inner().connect_web_process_terminated(|wv, _| {
+            let weak = wv.downgrade();
+            glib::timeout_add_local_once(CRASH_RELOAD_DELAY, move || {
+                if let Some(wv) = weak.upgrade() {
+                    wv.reload();
+                }
+            });
+        });
+    });
+}
+
+pub fn attach_watchdog(app: AppHandle, webview: &Webview, id: String, muted: bool) {
+    let _ = webview.with_webview(move |pw| {
+        let wv = pw.inner();
+        wv.set_is_muted(muted);
+
+        let attempts = Rc::new(Cell::new(0u32));
+        let failed = Rc::new(Cell::new(false));
+        // Estado da nossa página de "sem conexão":
+        // ERR_IDLE = nenhuma, ERR_REQUESTED = pedida (ainda vem o Finished da carga
+        // que falhou), ERR_LOADING = a própria página de erro está carregando.
+        let error_page = Rc::new(Cell::new(ERR_IDLE));
+        // Recarga agendada. Guardada para poder cancelar se o usuário navegar antes.
+        let pending: Rc<RefCell<Option<SourceId>>> = Rc::new(RefCell::new(None));
+
+        let schedule = {
+            let pending = pending.clone();
+            move |wv: &webkit2gtk::WebView, delay: Duration, uri: Option<String>| {
+                if let Some(old) = pending.borrow_mut().take() {
+                    old.remove();
+                }
+                let weak = wv.downgrade();
+                let slot = pending.clone();
+                let source = glib::timeout_add_local_once(delay, move || {
+                    slot.borrow_mut().take(); // já disparou: não remover de novo
+                    let Some(wv) = weak.upgrade() else { return };
+                    match &uri {
+                        Some(uri) => wv.load_uri(uri),
+                        None => wv.reload(),
+                    }
+                });
+                *pending.borrow_mut() = Some(source);
+            }
+        };
+
+        // Início/fim de carregamento.
+        {
+            let (app, id) = (app.clone(), id.clone());
+            let (attempts, failed, pending) = (attempts.clone(), failed.clone(), pending.clone());
+            let error_page = error_page.clone();
+            wv.connect_load_changed(move |_, event| match event {
+                // Carregamento da nossa página de erro: não mexe no estado da nova tentativa.
+                LoadEvent::Started if error_page.get() == ERR_REQUESTED => {
+                    error_page.set(ERR_LOADING)
+                }
+                LoadEvent::Finished if error_page.get() == ERR_LOADING => error_page.set(ERR_IDLE),
+                LoadEvent::Started => {
+                    failed.set(false);
+                    // Uma navegação nova substitui qualquer recarga agendada.
+                    if let Some(src) = pending.borrow_mut().take() {
+                        src.remove();
+                    }
+                    emit_status(&app, &id, "loading", None);
+                }
+                LoadEvent::Finished if !failed.get() => {
+                    attempts.set(0);
+                    emit_status(&app, &id, "ok", None);
+                }
+                _ => {}
+            });
+        }
+
+        // Falha de rede: tenta de novo com espera crescente.
+        {
+            let (app, id) = (app.clone(), id.clone());
+            let schedule = schedule.clone();
+            let error_page = error_page.clone();
+            wv.connect_load_failed(move |wv, _event, uri, err| {
+                #[cfg(debug_assertions)]
+                eprintln!("[idle-deck] load-failed domain={:?} msg={}", err.domain(), err.message());
+                // Cancelamento (navegou para outra página) e bloqueios de política
+                // (ex.: download) não são queda. Todo o resto (DNS, rede, TLS) é.
+                if matches!(err.kind::<NetworkError>(), Some(NetworkError::Cancelled))
+                    || err.kind::<PolicyError>().is_some()
+                {
+                    return false;
+                }
+                failed.set(true);
+                let n = attempts.get();
+                attempts.set(n + 1);
+                let delay = retry_delay(n);
+                emit_status(
+                    &app,
+                    &id,
+                    "retrying",
+                    Some(format!("{} (nova tentativa em {}s)", err.message(), delay.as_secs())),
+                );
+                schedule(wv, delay, Some(uri.to_string()));
+                error_page.set(ERR_REQUESTED);
+                wv.load_alternate_html(&offline_page(err.message(), delay), uri, None);
+                true // página de erro já tratada
+            });
+        }
+
+        // Processo web morreu: recarrega.
+        {
+            let (app, id) = (app.clone(), id.clone());
+            let schedule = schedule.clone();
+            wv.connect_web_process_terminated(move |wv, reason| {
+                let (status, why) = match reason {
+                    WebProcessTerminationReason::ExceededMemoryLimit => {
+                        ("crashed", "processo excedeu o limite de memória")
+                    }
+                    WebProcessTerminationReason::TerminatedByApi => {
+                        ("frozen", "página travada, processo reiniciado")
+                    }
+                    _ => ("crashed", "processo da página travou"),
+                };
+                emit_status(&app, &id, status, Some(why.to_string()));
+                schedule(wv, CRASH_RELOAD_DELAY, None);
+            });
+        }
+
+        // Travamento: a cada 10s manda um "ping" de JavaScript num mundo isolado
+        // (o jogo não interfere). Se o processo passa ~60s sem responder, é encerrado,
+        // o que dispara o sinal de processo terminado acima e recarrega a página.
+        {
+            let weak = wv.downgrade();
+            let strikes = Rc::new(Cell::new(0u32));
+            let waiting = Rc::new(Cell::new(false));
+            glib::timeout_add_local(HEALTH_INTERVAL, move || {
+                let Some(wv) = weak.upgrade() else {
+                    return glib::ControlFlow::Break; // conta removida
+                };
+                if waiting.get() {
+                    strikes.set(strikes.get() + 1);
+                    if strikes.get() >= FROZEN_STRIKES {
+                        strikes.set(0);
+                        waiting.set(false);
+                        wv.terminate_web_process();
+                    }
+                    return glib::ControlFlow::Continue;
+                }
+                waiting.set(true);
+                let (waiting, strikes) = (waiting.clone(), strikes.clone());
+                wv.evaluate_javascript(
+                    "1",
+                    Some("idledeck-watchdog"),
+                    None,
+                    None::<&gio::Cancellable>,
+                    // Qualquer resposta (até erro) prova que o processo está vivo.
+                    move |_| {
+                        waiting.set(false);
+                        strikes.set(0);
+                    },
+                );
+                glib::ControlFlow::Continue
+            });
+        }
+    });
+}

@@ -1,0 +1,69 @@
+# Idle Deck
+
+Navegador multi-conta para jogos idle, para Linux e Windows (Tauri 2).
+
+- **Uma sessão por conta**: cada conta tem seus próprios cookies, localStorage e IndexedDB, então dá para logar em contas diferentes do mesmo jogo.
+- **Lado a lado**: todas as contas numa janela só, em grade automática. Clique no nome de uma conta para expandi-la (as outras continuam rodando).
+- **Roda minimizado**: um script injetado faz a página sempre se declarar visível e com foco, e mantém o `requestAnimationFrame` rodando.
+- **Volta sozinho**:
+  - falha de rede ou DNS: nova tentativa em 5s, 10s, 20s... até 2min;
+  - processo da página morreu (crash ou falta de memória): recarrega em 2s;
+  - página travada por cerca de 60s: o processo é reiniciado e a página recarregada.
+
+## Plataformas
+
+| | Linux | Windows |
+|---|---|---|
+| Navegador interno | WebKitGTK | WebView2 (Edge) |
+| Sessão por conta | diretório de dados próprio | perfil WebView2 próprio (um navegador compartilhado) |
+| Não pausar em segundo plano | script injetado | script injetado + flags do Chromium |
+| Sem rede | página "sem conexão" + novas tentativas | igual |
+| Crash da página | recarrega | recarrega |
+| Página travada (~60s) | reinicia o processo da página | recria a view da conta |
+| Navegador interno fechou | n/a | reinicia o app |
+
+macOS ainda não é suportado.
+
+## Instaladores
+
+O workflow `.github/workflows/build.yml` gera os instaladores do Windows (`.exe`/`.msi`) e do Linux (`.deb`/`.AppImage`).
+Ele roda pela aba **Actions > build > Run workflow** ou ao publicar uma tag `v*`. Os arquivos ficam nos artefatos da execução.
+
+## Requisitos para compilar no Linux (Ubuntu/Debian)
+
+```bash
+sudo apt install libwebkit2gtk-4.1-dev libgtk-3-dev libsoup-3.0-dev \
+  libjavascriptcoregtk-4.1-dev librsvg2-dev libssl-dev pkg-config build-essential
+curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs | sh   # se ainda não tiver Rust
+npm install
+```
+
+## Rodar
+
+```bash
+npm run tauri dev      # desenvolvimento
+npm run tauri build    # gera .deb e AppImage em src-tauri/target/release/bundle/
+```
+
+## Onde ficam os dados
+
+- Lista de contas: `~/.config/app.idledeck.desktop/accounts.json`
+- Sessões (logins) por conta: `~/.local/share/app.idledeck.desktop/sessions/<id>/`
+
+Remover uma conta pelo app apaga também a sessão dela.
+
+## Estrutura
+
+| Arquivo | O que faz |
+|---|---|
+| `src-tauri/src/lib.rs` | Janela, contas, layout em grade e comandos chamados pela barra |
+| `src-tauri/src/linux.rs` | Watchdog do WebKitGTK: novas tentativas, crash, travamento e mudo |
+| `src-tauri/src/win.rs` | Watchdog do WebView2 (Windows): mesmas funções, mais os perfis e as flags do Chromium |
+| `src-tauri/src/keepalive.js` | Injetado em cada página para o jogo não pausar em segundo plano |
+| `src/main.ts`, `index.html` | Barra de controle (adicionar, recarregar, silenciar, expandir, remover) |
+
+## Limitações conhecidas
+
+- Login com Google pode ser bloqueado em navegadores embutidos.
+- O app ainda não detecta quando o *jogo* mostra "Desconectado" com a página funcionando. Isso depende de cada jogo e é o próximo passo.
+- Cada conta é um processo WebKit, com uns 150–400 MB de RAM cada.
