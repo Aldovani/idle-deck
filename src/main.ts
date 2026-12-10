@@ -15,6 +15,8 @@ type Account = {
   reload_mem_mb: number;
   /** Pausa programada: "" ou "23:00-07:00". */
   pause_at: string;
+  /** Fora de vista, no máximo tantos quadros/s (0 = rodar normal). */
+  economia: number;
 };
 type Settings = { notifications: boolean; layout: string; celular: string };
 
@@ -61,6 +63,7 @@ const editReload = $<HTMLSelectElement>("edit-reload");
 const editRetake = $<HTMLSelectElement>("edit-retake");
 const editRetakeAt = $<HTMLInputElement>("edit-retake-at");
 const editMem = $<HTMLSelectElement>("edit-mem");
+const editEconomia = $<HTMLSelectElement>("edit-economia");
 const editPause = $<HTMLSelectElement>("edit-pause");
 const editPauseTimes = $<HTMLSpanElement>("edit-pause-times");
 const editPauseDe = $<HTMLInputElement>("edit-pause-de");
@@ -291,6 +294,7 @@ function openEditor(acc: Account) {
   editRetakeAt.value = at ? retake : "07:00";
   editRetakeAt.hidden = !at;
   editMem.value = String(acc.reload_mem_mb ?? 0);
+  editEconomia.value = String(acc.economia ?? 0);
   const [de, ate] = (acc.pause_at ?? "").split("-");
   editPause.value = ate ? "on" : "";
   editPauseDe.value = de && ate ? de : "23:00";
@@ -444,6 +448,7 @@ function render() {
           (hours ? `\nRecarrega a cada ${hours} ${hours === 1 ? "hora" : "horas"}` : "") +
           (acc.retake ? `\nSe for aberta em outro lugar, volta ${retakeLabel(acc.retake)}` : "") +
           (acc.reload_mem_mb ? `\nRecarrega se passar de ${formatMem(acc.reload_mem_mb * 1024 * 1024)}` : "") +
+          (acc.economia ? `\nFora de vista: ${acc.economia} ${acc.economia === 1 ? "quadro" : "quadros"}/s` : "") +
           (acc.pause_at ? `\nDorme das ${acc.pause_at.replace("-", " às ")}` : "") +
           (noAr24.has(acc.id) ? `\nNo ar ${formatNoAr(noAr24.get(acc.id)!)} nas últimas 24 h` : "") +
           (quedas24.get(acc.id) ? `\n${quedas24.get(acc.id)} ${quedas24.get(acc.id) === 1 ? "queda" : "quedas"} nas últimas 24 h (veja no ⚙)` : "");
@@ -795,6 +800,7 @@ editForm.addEventListener("submit", async (e) => {
       retake: editRetake.value === "at" ? editRetakeAt.value : editRetake.value,
       reloadMemMb: Number(editMem.value),
       pauseAt: editPause.value === "on" ? `${editPauseDe.value}-${editPauseAte.value}` : "",
+      economia: Number(editEconomia.value),
     },
   });
   if (!updated) return;

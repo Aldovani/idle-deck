@@ -55,6 +55,29 @@
   const caf = window.cancelAnimationFrame?.bind(window);
   if (!raf || !caf) return;
 
+  // 4. Economia (opção da conta): fora de vista, no máximo ECONOMIA quadros por
+  //    segundo (0 = desligada; o Rust troca o número ao criar a conta).
+  //    Fora de vista: janela escondida/minimizada, ou a conta encolhida porque
+  //    outra está expandida. Num iframe a página não vê o tamanho da conta, então
+  //    pergunta ao IntersectionObserver quanto dela aparece na tela de verdade.
+  const ECONOMIA = /*ECONOMIA*/ 0;
+  let iframeSumido = false;
+  if (ECONOMIA > 0 && window.top !== window && window.IntersectionObserver) {
+    const observar = () => {
+      if (!document.documentElement) return;
+      new IntersectionObserver((es) => (iframeSumido = es.at(-1).intersectionRatio < 0.01), {
+        threshold: [0, 0.01, 0.1],
+      }).observe(document.documentElement);
+    };
+    if (document.documentElement) observar();
+    else document.addEventListener("DOMContentLoaded", observar, { once: true });
+  }
+  const foraDeVista = () =>
+    reallyHidden() ||
+    (window.top === window ? window.innerWidth < 10 || window.innerHeight < 10 : iframeSumido);
+  /** Hora do último quadro econômico: o próximo vem um intervalo depois. */
+  let ultimoQuadro = 0;
+
   let nextId = 1;
   const pending = new Map();
 
@@ -68,6 +91,15 @@
       clearTimeout(p.timerId);
       cb(ts);
     };
+    if (ECONOMIA > 0 && foraDeVista()) {
+      const agora = performance.now();
+      const espera = Math.max(0, ultimoQuadro + 1000 / ECONOMIA - agora);
+      pending.set(id, {
+        rafId: 0,
+        timerId: setTimeout(() => fire((ultimoQuadro = performance.now())), espera),
+      });
+      return id;
+    }
     pending.set(id, {
       rafId: raf(fire),
       // ~30 fps quando oculto; com a página visível é só uma reserva.

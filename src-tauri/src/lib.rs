@@ -88,6 +88,17 @@ pub struct Account {
     /// Pausada pela pausa programada (acorda sozinha no fim do horário).
     #[serde(default)]
     pub auto_paused: bool,
+    /// Fora de vista, no máximo tantos quadros por segundo (0 = desligada; ver `keepalive.js`).
+    #[serde(default)]
+    pub economia: u32,
+}
+
+/// Opções de economia (quadros por segundo fora de vista; 0 = desligada).
+pub(crate) const ECONOMIA_FPS: &[u32] = &[0, 10, 1];
+
+/// Script que mantém a página rodando, com a economia da conta.
+fn keepalive_js(economia: u32) -> String {
+    KEEPALIVE_JS.replace("/*ECONOMIA*/ 0", &economia.to_string())
 }
 
 /// O que o formulário de edição da conta muda.
@@ -99,6 +110,7 @@ struct Edicao {
     retake: String,
     reload_mem_mb: u32,
     pause_at: String,
+    economia: u32,
 }
 
 fn default_zoom() -> f64 {
@@ -327,7 +339,7 @@ fn spawn_account(app: &AppHandle, window: &Window, acc: &Account) -> Result<(), 
 
     #[allow(unused_mut)]
     let mut builder = WebviewBuilder::new(webview_label(&acc.id), WebviewUrl::External(url))
-        .initialization_script_for_all_frames(KEEPALIVE_JS)
+        .initialization_script_for_all_frames(keepalive_js(acc.economia))
         .initialization_script_for_all_frames(atalhos::SCRIPT)
         .initialization_script(jogo::script())
         // Novas janelas: login e o próprio jogo abrem dentro do app (com a sessão
@@ -399,9 +411,8 @@ fn spawn_account(app: &AppHandle, window: &Window, acc: &Account) -> Result<(), 
     Ok(())
 }
 
-/// Fecha e recria o webview de uma conta (página travada sem recuperação).
-/// Bloqueia: chamar fora da thread principal.
-#[cfg(any(target_os = "windows", target_os = "macos"))]
+/// Fecha e recria o webview de uma conta (página travada sem recuperação, ou
+/// economia trocada). Bloqueia: chamar fora da thread principal.
 pub(crate) fn respawn_account(app: &AppHandle, id: &str) {
     let label = webview_label(id);
     if let Some(wv) = app.get_webview(&label) {
@@ -510,6 +521,7 @@ async fn add_account(app: AppHandle, name: String, url: String) -> Result<Accoun
         reload_mem_mb: 0,
         pause_at: String::new(),
         auto_paused: false,
+        economia: 0,
     };
 
     let window = app.get_window("main").ok_or("janela principal não encontrada")?;
@@ -692,7 +704,7 @@ fn hide_to_tray(app: &AppHandle) {
 /// Edita nome, recargas e retomada de uma conta.
 #[tauri::command]
 fn update_account(app: AppHandle, id: String, edit: Edicao) -> Result<Account, String> {
-    let Edicao { name, reload_hours, retake, reload_mem_mb, pause_at } = edit;
+    let Edicao { name, reload_hours, retake, reload_mem_mb, pause_at, economia } = edit;
     let name = name.trim();
     if name.is_empty() {
         return Err("Informe um nome para a conta".into());
@@ -702,6 +714,9 @@ fn update_account(app: AppHandle, id: String, edit: Edicao) -> Result<Account, S
     }
     if !memoria::LIMITES_MB.contains(&reload_mem_mb) {
         return Err("Limite de memória inválido".into());
+    }
+    if !ECONOMIA_FPS.contains(&economia) {
+        return Err("Economia inválida".into());
     }
     let pause_at = pausa::texto(pausa::parse(&pause_at).ok_or("Horário de pausa inválido")?);
     let retake = retomar::texto(retomar::parse(&retake).ok_or("Horário para retomar inválido")?);
@@ -713,16 +728,25 @@ fn update_account(app: AppHandle, id: String, edit: Edicao) -> Result<Account, S
             .find(|a| a.id == id)
             .ok_or("conta não encontrada")?;
         let schedule_changed = acc.reload_hours != reload_hours;
+        // O script com a economia entra quando a página é criada: recria a conta.
+        let recriar = acc.economia != economia && !acc.paused;
         acc.name = name.chars().take(40).collect();
         acc.reload_hours = reload_hours;
         acc.retake = retake;
         acc.reload_mem_mb = reload_mem_mb;
         acc.pause_at = pause_at;
+        acc.economia = economia;
         let updated = acc.clone();
         state.save(&accounts)?;
         if schedule_changed {
             // O novo intervalo conta a partir de agora.
             app.state::<Scheduler>().touch(&id);
+        }
+        if recriar {
+            // Fora da thread principal: recriar espera a página antiga fechar.
+            let app = app.clone();
+            let id = id.clone();
+            std::thread::spawn(move || respawn_account(&app, &id));
         }
         updated
     };
@@ -1069,4 +1093,13 @@ pub fn run() {
                 tray::show_main(_app);
             }
         });
+}
+
+#[cfg(test)]
+mod tests {
+    #[test]
+    fn economia_entra_no_script() {
+        assert!(super::keepalive_js(10).contains("const ECONOMIA = 10;"));
+        assert!(super::keepalive_js(0).contains("const ECONOMIA = 0;"));
+    }
 }

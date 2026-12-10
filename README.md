@@ -9,6 +9,7 @@ Navegador multi-conta para jogos idle, para Linux, Windows e macOS (Tauri 2).
 - **Pausa programada**: no ⚙ da conta, "dormir das 23:00 às 07:00" (pode virar a meia-noite). A conta pausa no começo do horário e acorda sozinha no fim. Acordar na mão vale até o próximo horário, e a conta que você pausou na mão não é acordada pelo horário.
 - **Memória e CPU por conta**: cada conta mostra quanto gasta (ex.: `320 MB · 4%`), atualizado a cada 5 s; a dica traz o total de todas. CPU acima de 50% de um núcleo fica em amarelo.
 - **Recarga por memória**: no ⚙ da conta, recarregar quando a página passar de 500 MB a 4 GB. No Linux reinicia o processo da página (lá uma recarga simples não devolve a memória); no Windows e no macOS recarrega. Só depois de 15 s acima do limite e no máximo uma vez a cada 10 min.
+- **Economia fora de vista**: no ⚙ da conta, "Fora de vista" limita a página a 10 ou 1 quadro por segundo quando ela não aparece (outra conta expandida, janela minimizada ou na bandeja), o que gasta bem menos CPU. Vale também para jogos dentro de iframes. Vem desligada: jogos que contam o progresso por quadro podem render menos, então confira se o jogo continua avançando. Mudar a opção recarrega a conta.
 - **Zoom por conta**: botões − / + em cada conta (25% a 200%), salvo junto com a conta. Útil para caber jogos de tamanho fixo na grade.
 - **Histórico de quedas**: cada conta guarda quando caiu, por quê e quanto tempo ficou fora (últimas 100). A lista aparece no ⚙ da conta, e a dica do nome mostra quantas quedas houve nas últimas 24 h.
 - **Disponibilidade**: o ⚙ da conta mostra quanto ela ficou no ar (ex.: `99,3% nas últimas 24 h · 98% em 7 dias`) e uma faixa com as últimas 24 horas, uma célula por hora: verde sem quedas, amarelo com pouco tempo fora, vermelho com muito, cinza com a conta fechada. Só conta o tempo com a conta aberta. A dica do nome também mostra a porcentagem.
@@ -139,7 +140,7 @@ Remover uma conta pelo app apaga também a sessão dela.
 | `src-tauri/src/transferir.rs` | Exportar e importar a lista de contas (com testes) |
 | `src-tauri/src/tray.rs` | Ícone na bandeja, menu e abrir com o sistema |
 | `src-tauri/src/links.rs` | Decide se uma nova janela abre no app ou no navegador padrão (com testes) |
-| `src-tauri/src/keepalive.js` | Injetado em cada página para o jogo não pausar em segundo plano |
+| `src-tauri/src/keepalive.js` | Injetado em cada página para o jogo não pausar em segundo plano (e a economia fora de vista) |
 | `src/main.ts`, `index.html` | Barra de controle (adicionar, recarregar, silenciar, expandir, remover) |
 
 ## Limitações conhecidas
