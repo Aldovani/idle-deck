@@ -43,6 +43,8 @@ struct Conta {
     reload_mem_mb: u32,
     #[serde(default)]
     pause_at: String,
+    #[serde(default)]
+    economia: u32,
 }
 
 fn um() -> f64 {
@@ -63,6 +65,7 @@ fn exportar(contas: &[Account]) -> String {
                 retake: a.retake.clone(),
                 reload_mem_mb: a.reload_mem_mb,
                 pause_at: a.pause_at.clone(),
+                economia: a.economia,
             })
             .collect(),
     };
@@ -103,6 +106,7 @@ fn importar(texto: &str, existentes: &[Account]) -> Result<(Vec<Account>, usize)
             reload_mem_mb: if memoria::LIMITES_MB.contains(&c.reload_mem_mb) { c.reload_mem_mb } else { 0 },
             pause_at: pausa::parse(&c.pause_at).map(pausa::texto).unwrap_or_default(),
             auto_paused: false,
+            economia: if crate::ECONOMIA_FPS.contains(&c.economia) { c.economia } else { 0 },
         });
     }
     Ok((novas, puladas))
@@ -209,6 +213,7 @@ mod tests {
             reload_mem_mb: 1024,
             pause_at: "01:00-07:00".into(),
             auto_paused: true,
+            economia: 10,
         }
     }
 
@@ -222,6 +227,7 @@ mod tests {
         assert_eq!((n.name.as_str(), n.url.as_str()), ("Conta 1", "https://pokeidle.io/"));
         assert_eq!((n.muted, n.zoom, n.reload_hours, n.reload_mem_mb), (true, 0.8, 4, 1024));
         assert_eq!((n.retake.as_str(), n.pause_at.as_str()), ("23:30", "01:00-07:00"));
+        assert_eq!(n.economia, 10);
         // Estado do momento não viaja: a conta chega acordada e com id novo.
         assert!(!n.paused && !n.auto_paused);
         assert_ne!(n.id, origem[0].id);
@@ -240,12 +246,13 @@ mod tests {
     #[test]
     fn opcoes_invalidas_voltam_ao_padrao() {
         let texto = r#"{"idle_deck":1,"contas":[{"name":"  X  ","url":"pokeidle.io","zoom":9,
-            "reload_hours":5,"retake":"tarde","reload_mem_mb":7,"pause_at":"1-2","futuro":true}]}"#;
+            "reload_hours":5,"retake":"tarde","reload_mem_mb":7,"pause_at":"1-2","economia":7,"futuro":true}]}"#;
         let (novas, _) = importar(texto, &[]).unwrap();
         let n = &novas[0];
         assert_eq!((n.name.as_str(), n.url.as_str()), ("X", "https://pokeidle.io/"));
         assert_eq!((n.zoom, n.reload_hours, n.reload_mem_mb), (crate::ZOOM_MAX, 0, 0));
         assert_eq!((n.retake.as_str(), n.pause_at.as_str()), ("", ""));
+        assert_eq!(n.economia, 0);
     }
 
     #[test]
