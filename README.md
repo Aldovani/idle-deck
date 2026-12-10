@@ -11,6 +11,7 @@ Navegador multi-conta para jogos idle, para Linux, Windows e macOS (Tauri 2).
 - **Bandeja do sistema**: fechar a janela deixa o app rodando na bandeja (as contas continuam ativas). Menu: mostrar, recarregar todas as contas, abrir com o sistema, sair.
 - **Abrir com o sistema**: opção no menu da bandeja. Ao iniciar com o sistema, o app vai direto para a bandeja.
 - **Uma instância só**: abrir o app de novo só mostra a janela que já está rodando.
+- **Backup da lista de contas**: cópias automáticas do `accounts.json` (uma por hora quando algo muda, e sempre antes de remover uma conta; ficam as 20 últimas). Se o arquivo sumir ou corromper, o app restaura sozinho a cópia mais recente e avisa.
 - **Links externos no navegador padrão**: links que abririam uma nova janela para outro site (wiki, Discord, YouTube) abrem no navegador do sistema. Links do próprio jogo e páginas de login (Google, Discord, Steam, OAuth em geral) continuam dentro do app, para o login cair na conta certa.
 - **Volta sozinho**:
   - falha de rede ou DNS: nova tentativa em 5s, 10s, 20s... até 2min;
@@ -66,6 +67,8 @@ com pastas próprias (`...desktop.dev`), e nunca tocam nas contas do app instala
 - Lista de contas: `~/.config/app.idledeck.desktop/accounts.json`
 - Preferências: `~/.config/app.idledeck.desktop/settings.json`
 - Sessões (logins) por conta: `~/.local/share/app.idledeck.desktop/sessions/<id>/`
+- Backups da lista de contas: `~/.local/share/app.idledeck.desktop/backups/accounts-<data em ms>.json`.
+  Para voltar uma versão manualmente: feche o app (Sair, na bandeja) e copie o backup por cima do `accounts.json`.
 
 Remover uma conta pelo app apaga também a sessão dela.
 
@@ -80,6 +83,7 @@ Remover uma conta pelo app apaga também a sessão dela.
 | `src-tauri/src/monitor.rs` | Saúde das contas e notificações (fora do ar, voltou, queda repetida, precisa de você) |
 | `src-tauri/src/jogo.rs`, `jogos.js` | Estado dentro do jogo em sites conhecidos (pokeidle.io): sem conexão, conta tomada, login (com testes) |
 | `src-tauri/src/schedule.rs` | Recarga programada por conta |
+| `src-tauri/src/backup.rs` | Backup e restauração automática do `accounts.json` (com testes) |
 | `src-tauri/src/tray.rs` | Ícone na bandeja, menu e abrir com o sistema |
 | `src-tauri/src/links.rs` | Decide se uma nova janela abre no app ou no navegador padrão (com testes) |
 | `src-tauri/src/keepalive.js` | Injetado em cada página para o jogo não pausar em segundo plano |
