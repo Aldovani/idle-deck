@@ -194,6 +194,8 @@ pub(crate) struct AppState {
     pub(crate) settings: Mutex<Settings>,
     /// Espaço da interface em volta das contas (ver `set_chrome`).
     chrome: Mutex<Chrome>,
+    /// Linux: tamanho visível da área de conteúdo (ver `acompanhar_area_visivel`).
+    area: Mutex<Option<(f64, f64)>>,
     settings_file: PathBuf,
     /// Conta expandida ocupando a área toda (as outras continuam rodando).
     focused: Mutex<Option<String>>,
@@ -483,10 +485,16 @@ pub(crate) fn respawn_account(app: &AppHandle, id: &str) {
 /// Reposiciona a barra e as contas de acordo com o tamanho atual da janela.
 fn relayout(app: &AppHandle) {
     let Some(window) = app.get_window("main") else { return };
-    let (Ok(scale), Ok(size)) = (window.scale_factor(), window.inner_size()) else { return };
-    let size = size.to_logical::<f64>(scale);
-
     let state = app.state::<AppState>();
+    let area = *state.area.lock().unwrap();
+    let size = match area {
+        Some((width, height)) => LogicalSize { width, height },
+        None => {
+            let (Ok(scale), Ok(size)) = (window.scale_factor(), window.inner_size()) else { return };
+            size.to_logical::<f64>(scale)
+        }
+    };
+
     let accounts = state.accounts.lock().unwrap().clone();
     let focused = state.focused.lock().unwrap().clone();
     let chrome = *state.chrome.lock().unwrap();
@@ -523,6 +531,33 @@ fn relayout(app: &AppHandle) {
         let _ = wv.set_position(LogicalPosition::new(x0 + cell.x, y0 + cell.y));
         let _ = wv.set_size(LogicalSize::new(cell.w, cell.h));
     }
+}
+
+/// No Linux o `inner_size` da janela inclui a barra de título quando o GTK a desenha
+/// (GNOME no Wayland), e a interface ficaria mais alta que a área visível, com a
+/// barra de baixo cortada. O tamanho certo é o da caixa onde ficam as webviews.
+#[cfg(target_os = "linux")]
+fn acompanhar_area_visivel(app: &AppHandle, window: &tauri::Window) {
+    use gtk::prelude::WidgetExt;
+    let Ok(vbox) = window.default_vbox() else { return };
+    let app = app.clone();
+    vbox.connect_size_allocate(move |_, alloc| {
+        if alloc.width() < 2 || alloc.height() < 2 {
+            return; // ainda não está na tela
+        }
+        let novo = Some((alloc.width() as f64, alloc.height() as f64));
+        let state = app.state::<AppState>();
+        if std::mem::replace(&mut *state.area.lock().unwrap(), novo) == novo {
+            return;
+        }
+        #[cfg(debug_assertions)]
+        if let Some(Ok(t)) = app.get_window("main").map(|w| w.inner_size()) {
+            eprintln!("[idle-deck] área visível {}x{} (inner_size {}x{})", alloc.width(), alloc.height(), t.width, t.height);
+        }
+        // Fora da alocação do GTK: mexer nas webviews aqui dentro pede outra alocação.
+        let app = app.clone();
+        gtk::glib::idle_add_local_once(move || relayout(&app));
+    });
 }
 
 // ---------------------------------------------------------------- comandos
@@ -1120,6 +1155,7 @@ pub fn run() {
                 settings_file,
                 focused: Mutex::new(None),
                 chrome: Mutex::new(CHROME_INICIAL),
+                area: Mutex::new(None),
                 store_file,
                 backups,
                 sessions_dir,
@@ -1151,6 +1187,8 @@ pub fn run() {
                 LogicalSize::new(tamanho.width, tamanho.height),
             )?;
             platform::reload_on_crash(&toolbar);
+            #[cfg(target_os = "linux")]
+            acompanhar_area_visivel(app.handle(), &window);
 
             let handle = app.handle().clone();
             for acc in accounts.iter().filter(|a| !a.paused) {
