@@ -20,6 +20,7 @@ use tauri::{
     WindowEvent,
 };
 
+mod atalhos;
 mod backup;
 mod jogo;
 mod links;
@@ -261,14 +262,23 @@ fn spawn_account(app: &AppHandle, window: &Window, acc: &Account) -> Result<(), 
     let url = normalize_url(&acc.url)?;
     let game_url = url.clone();
     let opener_app = app.clone();
+    let account_id = acc.id.clone();
 
     #[allow(unused_mut)]
     let mut builder = WebviewBuilder::new(webview_label(&acc.id), WebviewUrl::External(url))
         .initialization_script_for_all_frames(KEEPALIVE_JS)
+        .initialization_script_for_all_frames(atalhos::SCRIPT)
         .initialization_script(jogo::script())
         // Novas janelas: login e o próprio jogo abrem dentro do app (com a sessão
         // da conta); links para outros sites abrem no navegador padrão.
         .on_new_window(move |target, _| {
+            // Atalho de teclado apertado dentro da conta (ver atalhos.js).
+            if let Some(atalho) = atalhos::from_url(&target) {
+                if let Some(atalho) = atalho {
+                    atalhos::run(&opener_app, atalho, Some(&account_id));
+                }
+                return NewWindowResponse::Deny;
+            }
             let external = links::open_externally(&game_url, &target);
             #[cfg(debug_assertions)]
             eprintln!(
@@ -506,12 +516,41 @@ fn remove_account(app: AppHandle, id: String) -> Result<(), String> {
 
 #[tauri::command]
 fn reload_account(app: AppHandle, id: String) -> Result<(), String> {
-    let wv = app
-        .get_webview(&webview_label(&id))
-        .ok_or("conta não encontrada")?;
-    platform::hard_reload(&wv);
-    app.state::<Scheduler>().touch(&id);
+    atalhos::reload_one(&app, &id)
+        .then_some(())
+        .ok_or_else(|| "conta não encontrada".to_string())
+}
+
+#[tauri::command]
+fn reload_all_accounts(app: AppHandle) {
+    reload_all(&app);
+}
+
+#[tauri::command]
+fn set_all_muted(app: AppHandle, muted: bool) -> Result<(), String> {
+    let state = app.state::<AppState>();
+    let ids: Vec<String> = {
+        let mut accounts = state.accounts.lock().unwrap();
+        for acc in accounts.iter_mut() {
+            acc.muted = muted;
+        }
+        state.save(&accounts)?;
+        accounts.iter().map(|a| a.id.clone()).collect()
+    };
+    for id in ids {
+        if let Some(wv) = app.get_webview(&webview_label(&id)) {
+            platform::set_muted(&wv, muted);
+        }
+    }
     Ok(())
+}
+
+/// Atalho de teclado apertado na barra.
+#[tauri::command]
+fn shortcut(app: AppHandle, action: String) {
+    if let Some(atalho) = atalhos::Atalho::parse(&action) {
+        atalhos::run(&app, atalho, None);
+    }
 }
 
 #[tauri::command]
@@ -654,8 +693,7 @@ fn set_notifications(app: AppHandle, enabled: bool) -> Result<(), String> {
 
 #[tauri::command]
 fn set_focus_account(app: AppHandle, id: Option<String>) {
-    *app.state::<AppState>().focused.lock().unwrap() = id;
-    relayout(&app);
+    atalhos::set_focus(&app, id);
 }
 
 // ---------------------------------------------------------------- app
@@ -680,6 +718,9 @@ pub fn run() {
             add_account,
             remove_account,
             reload_account,
+            reload_all_accounts,
+            set_all_muted,
+            shortcut,
             set_muted,
             set_focus_account,
             set_zoom,
