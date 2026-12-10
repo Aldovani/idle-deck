@@ -24,6 +24,7 @@ mod atalhos;
 mod atualizacao;
 mod backup;
 mod jogo;
+mod layout;
 mod links;
 mod monitor;
 mod schedule;
@@ -79,6 +80,13 @@ pub struct Settings {
     /// Já avisamos que fechar a janela deixa o app rodando na bandeja.
     #[serde(default)]
     pub tray_hint_shown: bool,
+    /// Layout da área das contas (ver `layout::NAMES`).
+    #[serde(default = "default_layout")]
+    pub layout: String,
+}
+
+fn default_layout() -> String {
+    "auto".into()
 }
 
 fn default_true() -> bool {
@@ -90,6 +98,7 @@ impl Default for Settings {
         Self {
             notifications: true,
             tray_hint_shown: false,
+            layout: default_layout(),
         }
     }
 }
@@ -403,22 +412,12 @@ fn relayout(app: &AppHandle) {
         return;
     }
 
-    let n = accounts.len();
-    if n == 0 {
-        return;
-    }
-    let cols = (n as f64).sqrt().ceil() as usize;
-    let rows = n.div_ceil(cols);
-    let cell_w = (area_w - GAP * (cols as f64 - 1.0)) / cols as f64;
-    let cell_h = (area_h - GAP * (rows as f64 - 1.0)) / rows as f64;
-
-    for (i, acc) in accounts.iter().enumerate() {
+    let chosen = layout::Layout::parse(&state.settings.lock().unwrap().layout).unwrap_or(layout::Layout::Auto);
+    let cells = layout::cells(chosen, accounts.len(), area_w, area_h, GAP);
+    for (acc, cell) in accounts.iter().zip(cells) {
         let Some(wv) = app.get_webview(&webview_label(&acc.id)) else { continue };
-        let (c, r) = (i % cols, i / cols);
-        let x = c as f64 * (cell_w + GAP);
-        let y = TOOLBAR_HEIGHT + r as f64 * (cell_h + GAP);
-        let _ = wv.set_position(LogicalPosition::new(x, y));
-        let _ = wv.set_size(LogicalSize::new(cell_w.max(1.0), cell_h.max(1.0)));
+        let _ = wv.set_position(LogicalPosition::new(cell.x, TOOLBAR_HEIGHT + cell.y));
+        let _ = wv.set_size(LogicalSize::new(cell.w, cell.h));
     }
 }
 
@@ -674,6 +673,40 @@ fn get_settings(state: State<'_, AppState>) -> Settings {
 }
 
 #[tauri::command]
+fn set_layout(app: AppHandle, layout: String) -> Result<(), String> {
+    layout::Layout::parse(&layout).ok_or("layout desconhecido")?;
+    let state = app.state::<AppState>();
+    {
+        let mut settings = state.settings.lock().unwrap();
+        settings.layout = layout;
+        state.save_settings(&settings)?;
+    }
+    relayout(&app);
+    Ok(())
+}
+
+/// Nova ordem das contas (arrastando na barra). `ids` precisa ter exatamente as
+/// mesmas contas; a ordem define a posição na grade e os atalhos Ctrl+1..9.
+#[tauri::command]
+fn reorder_accounts(app: AppHandle, ids: Vec<String>) -> Result<(), String> {
+    let state = app.state::<AppState>();
+    {
+        let mut accounts = state.accounts.lock().unwrap();
+        let mut sorted_new = ids.clone();
+        let mut sorted_old: Vec<String> = accounts.iter().map(|a| a.id.clone()).collect();
+        sorted_new.sort();
+        sorted_old.sort();
+        if sorted_new != sorted_old {
+            return Err("a lista de contas mudou; tente de novo".into());
+        }
+        accounts.sort_by_key(|a| ids.iter().position(|id| *id == a.id));
+        state.save(&accounts)?;
+    }
+    relayout(&app);
+    Ok(())
+}
+
+#[tauri::command]
 fn set_notifications(app: AppHandle, enabled: bool) -> Result<(), String> {
     let state = app.state::<AppState>();
     {
@@ -730,7 +763,9 @@ pub fn run() {
             set_zoom,
             update_account,
             get_settings,
-            set_notifications
+            set_notifications,
+            set_layout,
+            reorder_accounts
         ])
         .setup(|app| {
             let config_dir = app.path().app_config_dir()?;

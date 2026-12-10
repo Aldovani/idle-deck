@@ -9,7 +9,7 @@ type Account = {
   zoom: number;
   reload_hours: number;
 };
-type Settings = { notifications: boolean };
+type Settings = { notifications: boolean; layout: string };
 
 /** Níveis de zoom oferecidos pelos botões − e +. */
 const ZOOM_STEPS = [0.25, 0.33, 0.5, 0.67, 0.75, 0.8, 0.9, 1, 1.1, 1.25, 1.5, 1.75, 2];
@@ -51,6 +51,7 @@ const notifyBtn = $<HTMLButtonElement>("notify-btn");
 const muteAllBtn = $<HTMLButtonElement>("mute-all-btn");
 const reloadAllBtn = $<HTMLButtonElement>("reload-all-btn");
 const updateBtn = $<HTMLButtonElement>("update-btn");
+const layoutSel = $<HTMLSelectElement>("layout-sel");
 const errorEl = $<HTMLParagraphElement>("error");
 const emptyEl = $<HTMLElement>("empty");
 
@@ -59,7 +60,7 @@ const statuses = new Map<string, StatusEvent>();
 let focused: string | null = null;
 let confirmingRemove: string | null = null;
 let errorTimer: number | undefined;
-let settings: Settings = { notifications: true };
+let settings: Settings = { notifications: true, layout: "auto" };
 /** Conta sendo editada no formulário da barra. */
 let editing: Account | null = null;
 
@@ -134,12 +135,74 @@ function closeEditor() {
   render();
 }
 
+// ------------------------------------------------------------ arrastar contas
+
+/** Chip sendo arrastado para mudar a ordem das contas. */
+let drag: { id: string; startX: number; chip: HTMLElement; moved: boolean; pointerId: number } | null = null;
+/** O clique que vem logo depois de soltar não deve expandir a conta. */
+let suppressClick = false;
+
+function startDrag(e: PointerEvent, chip: HTMLElement, id: string) {
+  if (e.button !== 0 || (e.target as HTMLElement).closest("button")) return;
+  drag = { id, startX: e.clientX, chip, moved: false, pointerId: e.pointerId };
+  e.preventDefault(); // não começa seleção de texto (o clique continua funcionando)
+}
+
+chipsEl.addEventListener("pointermove", (e) => {
+  if (!drag || e.pointerId !== drag.pointerId) return;
+  if (!(e.buttons & 1)) {
+    drag = null; // o botão foi solto sem a gente ver
+    return;
+  }
+  if (!drag.moved) {
+    if (Math.abs(e.clientX - drag.startX) < 6) return; // ainda é um clique
+    drag.moved = true;
+    drag.chip.classList.add("dragging");
+    // Só captura agora: capturar no pointerdown mandaria o clique para o chip
+    // em vez do nome, e clicar no nome deixaria de expandir a conta.
+    drag.chip.setPointerCapture(e.pointerId);
+  }
+  const dragged = drag.chip;
+  const others = [...chipsEl.querySelectorAll<HTMLElement>(".chip")].filter((c) => c !== dragged);
+  const before = others.find((c) => {
+    const r = c.getBoundingClientRect();
+    return e.clientX < r.left + r.width / 2;
+  });
+  if ((before ?? null) !== dragged.nextElementSibling) chipsEl.insertBefore(dragged, before ?? null);
+});
+
+function endDrag(e: PointerEvent) {
+  if (!drag || e.pointerId !== drag.pointerId) return;
+  const d = drag;
+  drag = null;
+  if (!d.moved) return;
+  d.chip.classList.remove("dragging");
+  window.getSelection()?.removeAllRanges();
+  suppressClick = true;
+  setTimeout(() => (suppressClick = false), 0);
+  const ids = [...chipsEl.querySelectorAll<HTMLElement>(".chip")].map((c) => c.dataset.id!);
+  if (ids.join() !== accounts.map((a) => a.id).join()) {
+    const byId = new Map(accounts.map((a) => [a.id, a]));
+    accounts = ids.map((id) => byId.get(id)!);
+    call("reorder_accounts", { ids }).then((r) => {
+      if (r === undefined) refresh(); // falhou: volta para a ordem salva
+    });
+  }
+  render(); // inclui o que chegou durante o arraste (ex.: status de conta)
+}
+// Na janela: o botão pode ser solto fora da barra de chips.
+window.addEventListener("pointerup", endDrag);
+window.addEventListener("pointercancel", endDrag);
+
 function render() {
+  // Durante o arraste o DOM dos chips não pode ser refeito; endDrag renderiza.
+  if (drag?.moved) return;
   editForm.hidden = editing === null;
   const busy = !form.hidden || editing !== null;
   chipsEl.hidden = busy;
   addBtn.hidden = busy;
   gridBtn.hidden = busy || focused === null;
+  layoutSel.hidden = busy || focused !== null || accounts.length < 2;
   muteAllBtn.hidden = reloadAllBtn.hidden = busy || accounts.length < 2;
   const allMuted = accounts.every((a) => a.muted);
   muteAllBtn.textContent = allMuted ? "🔊" : "🔇";
@@ -151,6 +214,9 @@ function render() {
       const st = statuses.get(acc.id);
       const chip = document.createElement("div");
       chip.className = "chip" + (focused === acc.id ? " focused" : "");
+      chip.dataset.id = acc.id;
+      chip.title = "Arraste para mudar a ordem";
+      chip.addEventListener("pointerdown", (e) => startDrag(e, chip, acc.id));
 
       const dot = document.createElement("span");
       dot.className = "dot " + (st?.status ?? "");
@@ -164,7 +230,9 @@ function render() {
         `${acc.url}\nClique para expandir` +
         (i < 9 ? ` (Ctrl+${i + 1})` : "") +
         (hours ? `\nRecarrega a cada ${hours} ${hours === 1 ? "hora" : "horas"}` : "");
-      name.addEventListener("click", () => setFocus(focused === acc.id ? null : acc.id));
+      name.addEventListener("click", () => {
+        if (!suppressClick) setFocus(focused === acc.id ? null : acc.id);
+      });
 
       const muteBtn = button(acc.muted ? "🔇" : "🔊", acc.muted ? "Ativar som" : "Silenciar", async () => {
         const muted = !acc.muted;
@@ -242,7 +310,14 @@ notifyBtn.addEventListener("click", async () => {
 async function loadSettings() {
   settings = (await call<Settings>("get_settings")) ?? settings;
   renderNotifyBtn();
+  layoutSel.value = settings.layout;
 }
+
+layoutSel.addEventListener("change", async () => {
+  const layout = layoutSel.value;
+  if ((await call("set_layout", { layout })) !== undefined) settings.layout = layout;
+  else layoutSel.value = settings.layout;
+});
 
 async function refresh() {
   accounts = (await call<Account[]>("list_accounts")) ?? [];
