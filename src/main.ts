@@ -9,6 +9,8 @@ type Account = {
   zoom: number;
   reload_hours: number;
   paused: boolean;
+  /** "" (esperar o ↻), "4h" ou "23:30". */
+  retake: string;
 };
 type Settings = { notifications: boolean; layout: string };
 
@@ -52,6 +54,8 @@ const gridBtn = $<HTMLButtonElement>("grid-btn");
 const editForm = $<HTMLFormElement>("edit-form");
 const editName = $<HTMLInputElement>("edit-name");
 const editReload = $<HTMLSelectElement>("edit-reload");
+const editRetake = $<HTMLSelectElement>("edit-retake");
+const editRetakeAt = $<HTMLInputElement>("edit-retake-at");
 const notifyBtn = $<HTMLButtonElement>("notify-btn");
 const muteAllBtn = $<HTMLButtonElement>("mute-all-btn");
 const reloadAllBtn = $<HTMLButtonElement>("reload-all-btn");
@@ -126,11 +130,27 @@ async function setFocus(id: string | null) {
   render();
 }
 
+function retakeLabel(retake: string) {
+  if (retake.includes(":")) return `às ${retake}`;
+  const h = parseInt(retake);
+  return `após ${h} ${h === 1 ? "hora" : "horas"}`;
+}
+
+editRetake.addEventListener("change", () => {
+  editRetakeAt.hidden = editRetake.value !== "at";
+  if (!editRetakeAt.hidden) editRetakeAt.focus();
+});
+
 function openEditor(acc: Account) {
   form.hidden = true;
   editing = acc;
   editName.value = acc.name;
   editReload.value = String(acc.reload_hours ?? 0);
+  const retake = acc.retake ?? "";
+  const at = retake.includes(":");
+  editRetake.value = at ? "at" : retake;
+  editRetakeAt.value = at ? retake : "07:00";
+  editRetakeAt.hidden = !at;
   render();
   editName.focus();
   editName.select();
@@ -241,7 +261,8 @@ function render() {
         ? `${acc.url}\nPausada: clique em ▶ para acordar`
         : `${acc.url}\nClique para expandir` +
           (i < 9 ? ` (Ctrl+${i + 1})` : "") +
-          (hours ? `\nRecarrega a cada ${hours} ${hours === 1 ? "hora" : "horas"}` : "");
+          (hours ? `\nRecarrega a cada ${hours} ${hours === 1 ? "hora" : "horas"}` : "") +
+          (acc.retake ? `\nSe for aberta em outro lugar, volta ${retakeLabel(acc.retake)}` : "");
       name.addEventListener("click", () => {
         if (!suppressClick && !acc.paused) setFocus(focused === acc.id ? null : acc.id);
       });
@@ -532,6 +553,7 @@ editForm.addEventListener("submit", async (e) => {
     id: editing.id,
     name: editName.value,
     reloadHours: Number(editReload.value),
+    retake: editRetake.value === "at" ? editRetakeAt.value : editRetake.value,
   });
   if (!updated) return;
   editing = null;

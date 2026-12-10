@@ -33,6 +33,7 @@ Navegador multi-conta para jogos idle, para Linux, Windows e macOS (Tauri 2).
   - página travada por cerca de 60s: o processo é reiniciado e a página recarregada;
   - no **pokeidle.io**, o jogo sem conexão com o servidor por 5 min (com a página no ar): recarrega a página, e depois espera 10, 20, 30 min se continuar fora.
 - **Avisa quando precisa de você** (pokeidle.io): conta aberta em outro lugar, aviso do jogo que bloqueia (sessão expirada, ban) ou conta deslogada. A bolinha da conta fica vermelha e, depois de 2 min, chega uma notificação. Nesses casos o app não retoma sozinho, para não ficar brigando com o outro aparelho: o ↻ da conta retoma.
+- **Retomar conta tomada**: no ⚙ da conta dá para escolher que a conta aberta em outro lugar volte sozinha depois de 1–12 horas ou num horário (ex.: às 2:00, quando o celular já largou o jogo). Isso derruba o outro aparelho. Se ele tomar de novo, o prazo recomeça (no próximo dia, no caso do horário), então o app nunca fica brigando.
 
 ## Plataformas
 
@@ -116,6 +117,7 @@ Remover uma conta pelo app apaga também a sessão dela.
 | `src-tauri/src/monitor.rs` | Saúde das contas e notificações (fora do ar, voltou, queda repetida, precisa de você) |
 | `src-tauri/src/jogo.rs`, `jogos.js` | Estado dentro do jogo em sites conhecidos (pokeidle.io): sem conexão, conta tomada, login (com testes) |
 | `src-tauri/src/schedule.rs` | Recarga programada por conta |
+| `src-tauri/src/retomar.rs` | Quando retomar uma conta aberta em outro lugar (com testes) |
 | `src-tauri/src/atalhos.rs`, `atalhos.js` | Atalhos de teclado, inclusive com o foco dentro do jogo (com testes) |
 | `src-tauri/src/atualizacao.rs` | Atualização automática pelos releases do GitHub |
 | `src-tauri/src/layout.rs` | Posição das contas em cada arrumação (com testes) |

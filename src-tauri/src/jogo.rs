@@ -8,8 +8,9 @@
 //! - sem conexão com o servidor por 5 min -> recarrega a página (depois 10, 20, 30 min)
 //! - conta aberta em outro lugar, aviso que bloqueia, tela de login (se a conta já
 //!   estava jogando, ou depois de 10 min) -> marca a conta
-//!   (o monitor avisa por notificação); não retoma sozinho para não brigar com o
-//!   outro aparelho: o ↻ da conta recarrega e retoma
+//!   (o monitor avisa por notificação); a conta tomada só volta sozinha se a
+//!   conta pedir (`retomar.rs`), para não brigar com o outro aparelho: o ↻ da
+//!   conta recarrega e retoma
 //! - aviso em que o jogo tenta sozinho (rede cheia) -> só marca a conta
 
 use std::{
@@ -19,8 +20,10 @@ use std::{
     time::{Duration, Instant},
 };
 
+use chrono::NaiveDateTime;
 use tauri::{AppHandle, Manager};
 
+use crate::retomar::{self, Retomar};
 use crate::{emit_status, platform, webview_label, AppState};
 
 const SCRIPT: &str = include_str!("jogos.js");
@@ -105,6 +108,17 @@ struct Track {
     ja_jogou: bool,
     /// Recargas seguidas sem o jogo voltar a conectar (não zera ao recarregar).
     recargas: u32,
+    /// Horário local em que a conta apareceu tomada.
+    tomada_desde: Option<NaiveDateTime>,
+    /// Prazo para retomar que já foi mostrado no status.
+    prazo_mostrado: Option<NaiveDateTime>,
+}
+
+fn detalhe_tomada(prazo: Option<NaiveDateTime>, agora: NaiveDateTime) -> String {
+    match prazo {
+        Some(p) => format!("conta aberta em outro lugar; volta sozinha {}", retomar::quando(p, agora)),
+        None => "conta aberta em outro lugar; ↻ retoma aqui".into(),
+    }
 }
 
 impl Track {
@@ -114,7 +128,9 @@ impl Track {
         *self = Track { recargas, ja_jogou, ..Track::default() };
     }
 
-    fn observar(&mut self, est: Option<Estado>, now: Instant) -> Acao {
+    /// `now` mede as esperas; `agora` (horário local) e `ret` servem para retomar
+    /// a conta tomada.
+    fn observar(&mut self, est: Option<Estado>, now: Instant, agora: NaiveDateTime, ret: Retomar) -> Acao {
         let mut acao = Acao::default();
         let Some(est) = est else {
             self.limpar();
@@ -136,6 +152,13 @@ impl Track {
         } else {
             self.entrando_desde = None;
         }
+        if est == Estado::Tomada {
+            self.tomada_desde.get_or_insert(agora);
+        } else {
+            self.tomada_desde = None;
+            self.prazo_mostrado = None;
+        }
+        let prazo = self.tomada_desde.and_then(|d| retomar::prazo(ret, d));
         if est == Estado::Jogando {
             self.recargas = 0;
             self.ja_jogou = true;
@@ -152,10 +175,10 @@ impl Track {
                     (self.ja_jogou || esperando >= Some(LOGIN_GRACE))
                         .then(|| ("login", Some("esperando entrar na conta".into())))
                 }
-                Estado::Tomada => Some((
-                    "taken",
-                    Some("conta aberta em outro lugar; ↻ retoma aqui".into()),
-                )),
+                Estado::Tomada => {
+                    self.prazo_mostrado = prazo;
+                    Some(("taken", Some(detalhe_tomada(prazo, agora))))
+                }
                 Estado::Bloqueada(t) => Some(("blocked", Some(or_default(t, "aviso do jogo")))),
                 Estado::Aviso(t) => Some(("waiting", Some(or_default(t, "aviso do jogo")))),
                 Estado::SemConexao => Some((
@@ -166,6 +189,21 @@ impl Track {
             // Login ainda na tolerância: reavalia na próxima leitura.
             if acao.status.is_some() || est != Estado::Entrando {
                 self.emitido = Some(est.clone());
+            }
+        }
+
+        if est == Estado::Tomada && self.emitido == Some(Estado::Tomada) {
+            if prazo.is_some_and(|p| agora >= p) {
+                // Recarregar retoma a conta (o jogo entra de novo neste aparelho).
+                // Se o outro tomar de novo, o prazo recomeça.
+                self.tomada_desde = None;
+                self.prazo_mostrado = None;
+                acao.recarregar = true;
+                acao.status = Some(("taken", Some("retomando a conta aqui".into())));
+            } else if prazo != self.prazo_mostrado {
+                // A configuração da conta mudou enquanto estava tomada.
+                self.prazo_mostrado = prazo;
+                acao.status = Some(("taken", Some(detalhe_tomada(prazo, agora))));
             }
         }
 
@@ -205,13 +243,14 @@ impl Jogo {
         self.contas.lock().unwrap().remove(id);
     }
 
-    fn observar(&self, id: &str, raw: &str) -> Acao {
+    fn observar(&self, id: &str, raw: &str, ret: Retomar) -> Acao {
+        let agora = chrono::Local::now().naive_local();
         self.contas
             .lock()
             .unwrap()
             .entry(id.to_string())
             .or_default()
-            .observar(parse(raw), Instant::now())
+            .observar(parse(raw), Instant::now(), agora, ret)
     }
 }
 
@@ -230,18 +269,21 @@ fn apply(app: &AppHandle, id: &str, acao: Acao) {
 pub fn start(app: AppHandle) {
     thread::spawn(move || loop {
         thread::sleep(PROBE_EVERY);
-        let ids: Vec<String> = {
+        let ids: Vec<(String, Retomar)> = {
             let state = app.state::<AppState>();
             let accounts = state.accounts.lock().unwrap();
-            accounts.iter().map(|a| a.id.clone()).collect()
+            accounts
+                .iter()
+                .map(|a| (a.id.clone(), retomar::parse(&a.retake).unwrap_or(Retomar::Nunca)))
+                .collect()
         };
-        for id in ids {
+        for (id, ret) in ids {
             let Some(wv) = app.get_webview(&webview_label(&id)) else { continue };
             let handle = app.clone();
             let _ = wv.eval_with_callback(PROBE_JS, move |json| {
                 // O resultado vem serializado em JSON (uma string).
                 let raw: String = serde_json::from_str(&json).unwrap_or_default();
-                let acao = handle.state::<Jogo>().observar(&id, &raw);
+                let acao = handle.state::<Jogo>().observar(&id, &raw, ret);
                 apply(&handle, &id, acao);
             });
         }
@@ -253,7 +295,11 @@ mod tests {
     use super::*;
 
     fn passo(t: &mut Track, raw: &str, now: Instant) -> Acao {
-        t.observar(parse(raw), now)
+        t.observar(parse(raw), now, hora(10, 14, 0), Retomar::Nunca)
+    }
+
+    fn hora(d: u32, h: u32, m: u32) -> NaiveDateTime {
+        chrono::NaiveDate::from_ymd_opt(2026, 12, d).unwrap().and_hms_opt(h, m, 0).unwrap()
     }
 
     #[test]
@@ -287,6 +333,46 @@ mod tests {
         assert_eq!(passo(&mut t, "tomada", now + PROBE_EVERY * 100), Acao::default());
         let a = passo(&mut t, "jogando", now + PROBE_EVERY * 101);
         assert_eq!(a.status, Some(("ok", None)));
+    }
+
+    #[test]
+    fn conta_tomada_volta_sozinha_no_prazo() {
+        let mut t = Track::default();
+        let now = Instant::now();
+        let ret = retomar::parse("23:30").unwrap();
+        let mut passo = |raw: &str, i: u32, agora: NaiveDateTime, ret: Retomar| {
+            t.observar(parse(raw), now + PROBE_EVERY * i, agora, ret)
+        };
+        passo("jogando", 0, hora(10, 14, 0), ret);
+        passo("tomada", 1, hora(10, 14, 0), ret);
+        let a = passo("tomada", 2, hora(10, 14, 0), ret);
+        assert_eq!(a.status.unwrap().1.unwrap(), "conta aberta em outro lugar; volta sozinha às 23:30");
+        assert_eq!(passo("tomada", 3, hora(10, 23, 29), ret), Acao::default());
+
+        // Mudou a configuração enquanto estava tomada: o status mostra o novo prazo.
+        let a = passo("tomada", 4, hora(10, 23, 29), Retomar::Nunca);
+        assert_eq!(a.status.unwrap().1.unwrap(), "conta aberta em outro lugar; ↻ retoma aqui");
+        let a = passo("tomada", 5, hora(10, 23, 29), ret);
+        assert!(a.status.unwrap().1.unwrap().ends_with("às 23:30"));
+
+        // Venceu: recarrega uma vez só.
+        let a = passo("tomada", 6, hora(10, 23, 30), ret);
+        assert!(a.recarregar);
+        assert_eq!(a.status.unwrap().1.unwrap(), "retomando a conta aqui");
+        // Ainda tomada antes de a página recarregar: o prazo recomeça (amanhã).
+        let a = passo("tomada", 7, hora(10, 23, 30), ret);
+        assert!(!a.recarregar);
+        assert!(a.status.unwrap().1.unwrap().ends_with("amanhã às 23:30"));
+    }
+
+    #[test]
+    fn conta_tomada_sem_retomar_nunca_recarrega() {
+        let mut t = Track::default();
+        let now = Instant::now();
+        for i in 0..10 {
+            let a = t.observar(parse("tomada"), now + PROBE_EVERY * i, hora(10 + i, 3, 0), Retomar::Nunca);
+            assert!(!a.recarregar);
+        }
     }
 
     #[test]

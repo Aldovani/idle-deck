@@ -23,19 +23,30 @@
       <form class="add-form" id="edit-form" hidden>
         <span class="form-title">Editar conta</span>
         <input id="edit-name" placeholder="Nome" maxlength="40" required />
-        <label class="field">
-          Recarregar a cada
+        <label class="field" title="Recarregar a página de tempos em tempos (o jogo não acumula memória)">
           <select id="edit-reload">
-            <option value="0">desligado</option>
-            <option value="1">1 hora</option>
-            <option value="2">2 horas</option>
-            <option value="3">3 horas</option>
-            <option value="4">4 horas</option>
-            <option value="6">6 horas</option>
-            <option value="8">8 horas</option>
-            <option value="12">12 horas</option>
-            <option value="24">24 horas</option>
+            <option value="0">sem recarga programada</option>
+            <option value="1">recarregar a cada 1 h</option>
+            <option value="2">recarregar a cada 2 h</option>
+            <option value="3">recarregar a cada 3 h</option>
+            <option value="4">recarregar a cada 4 h</option>
+            <option value="6">recarregar a cada 6 h</option>
+            <option value="8">recarregar a cada 8 h</option>
+            <option value="12">recarregar a cada 12 h</option>
+            <option value="24">recarregar a cada 24 h</option>
           </select>
+        </label>
+        <label class="field" title="Quando a conta é aberta em outro aparelho, ela fica parada aqui. Escolha se ela deve voltar sozinha (isso derruba o outro aparelho).">
+          <select id="edit-retake">
+            <option value="">se tomada: esperar o ↻</option>
+            <option value="1h">se tomada: voltar em 1 h</option>
+            <option value="2h">se tomada: voltar em 2 h</option>
+            <option value="4h">se tomada: voltar em 4 h</option>
+            <option value="8h">se tomada: voltar em 8 h</option>
+            <option value="12h">se tomada: voltar em 12 h</option>
+            <option value="at">se tomada: voltar às…</option>
+          </select>
+          <input type="time" id="edit-retake-at" hidden />
         </label>
         <button type="submit" class="primary">Salvar</button>
         <button type="button" id="edit-cancel">Cancelar</button>
