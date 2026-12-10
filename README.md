@@ -6,6 +6,7 @@ Navegador multi-conta para jogos idle, para Linux, Windows e macOS (Tauri 2).
 - **Lado a lado**: todas as contas numa janela só. A arrumação é escolhida na barra: automática, lado a lado, 1 a 4 colunas, ou **destaque** (a primeira conta grande e as outras empilhadas ao lado). **Arraste as contas** na barra para mudar a ordem. Clique no nome de uma conta para expandi-la (as outras continuam rodando).
 - **Roda minimizado**: um script injetado faz a página sempre se declarar visível e com foco, e mantém o `requestAnimationFrame` rodando.
 - **Pausar contas**: o botão ⏸ fecha a página da conta e libera a memória e a CPU que ela usava; o login continua salvo. O ▶ abre de novo. Contas pausadas continuam pausadas ao reabrir o app.
+- **Memória e CPU por conta** (Linux): cada conta mostra quanto gasta (ex.: `320 MB · 4%`), atualizado a cada 5 s; a dica traz o total de todas. CPU acima de 50% de um núcleo fica em amarelo.
 - **Zoom por conta**: botões − / + em cada conta (25% a 200%), salvo junto com a conta. Útil para caber jogos de tamanho fixo na grade.
 - **Notificações**: aviso do sistema quando uma conta fica mais de 2 minutos fora do ar, quando volta, e quando cai 3 vezes em 10 minutos. Liga/desliga pelo sino 🔔 na barra.
 - **Recarga programada**: cada conta pode recarregar sozinha a cada 1–24 horas (botão ⚙ da conta), para o jogo não ficar lento depois de muitas horas aberto. O ⚙ também renomeia a conta.
@@ -45,6 +46,7 @@ Navegador multi-conta para jogos idle, para Linux, Windows e macOS (Tauri 2).
 | Página travada (~60s) | reinicia o processo da página | recria a view da conta | recria a view da conta |
 | Navegador interno fechou | n/a | reinicia o app | n/a |
 | Silenciar | API do WebKitGTK | API do WebView2 | API privada do WebKit (`_setPageMuted:`) |
+| Memória e CPU por conta | lido do `/proc` | ainda não | ainda não |
 
 No macOS o app não é assinado por um desenvolvedor Apple. Na primeira vez, abra com **botão direito > Abrir**,
 ou rode `xattr -cr "/Applications/Idle Deck.app"`.
@@ -117,6 +119,7 @@ Remover uma conta pelo app apaga também a sessão dela.
 | `src-tauri/src/atalhos.rs`, `atalhos.js` | Atalhos de teclado, inclusive com o foco dentro do jogo (com testes) |
 | `src-tauri/src/atualizacao.rs` | Atualização automática pelos releases do GitHub |
 | `src-tauri/src/layout.rs` | Posição das contas em cada arrumação (com testes) |
+| `src-tauri/src/uso.rs` | Memória e CPU de cada conta no Linux, pelos processos do WebKit (com testes) |
 | `src-tauri/src/backup.rs` | Backup e restauração automática do `accounts.json` (com testes) |
 | `src-tauri/src/tray.rs` | Ícone na bandeja, menu e abrir com o sistema |
 | `src-tauri/src/links.rs` | Decide se uma nova janela abre no app ou no navegador padrão (com testes) |

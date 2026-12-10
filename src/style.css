@@ -158,3 +158,11 @@ button.danger { color: var(--bad); }
 .field { display: flex; align-items: center; gap: 6px; color: var(--muted); white-space: nowrap; }
 #edit-name { width: 200px; }
 .chip .timer { color: var(--muted); font-size: 11px; margin-left: 2px; }
+.chip .usage {
+  color: var(--muted);
+  font-size: 11px;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+  margin-left: 2px;
+}
+.chip .usage.busy { color: var(--warn); }
