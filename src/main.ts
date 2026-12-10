@@ -1,7 +1,14 @@
 import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
 
-type Account = { id: string; name: string; url: string; muted: boolean; zoom: number };
+type Account = {
+  id: string;
+  name: string;
+  url: string;
+  muted: boolean;
+  zoom: number;
+  reload_hours: number;
+};
 type Settings = { notifications: boolean };
 
 /** Níveis de zoom oferecidos pelos botões − e +. */
@@ -37,6 +44,9 @@ const nameInput = $<HTMLInputElement>("add-name");
 const urlInput = $<HTMLInputElement>("add-url");
 const addBtn = $<HTMLButtonElement>("add-btn");
 const gridBtn = $<HTMLButtonElement>("grid-btn");
+const editForm = $<HTMLFormElement>("edit-form");
+const editName = $<HTMLInputElement>("edit-name");
+const editReload = $<HTMLSelectElement>("edit-reload");
 const notifyBtn = $<HTMLButtonElement>("notify-btn");
 const errorEl = $<HTMLParagraphElement>("error");
 const emptyEl = $<HTMLElement>("empty");
@@ -47,6 +57,8 @@ let focused: string | null = null;
 let confirmingRemove: string | null = null;
 let errorTimer: number | undefined;
 let settings: Settings = { notifications: true };
+/** Conta sendo editada no formulário da barra. */
+let editing: Account | null = null;
 
 function showError(msg: string) {
   errorEl.textContent = msg;
@@ -102,11 +114,27 @@ async function setFocus(id: string | null) {
   render();
 }
 
+function openEditor(acc: Account) {
+  form.hidden = true;
+  editing = acc;
+  editName.value = acc.name;
+  editReload.value = String(acc.reload_hours ?? 0);
+  render();
+  editName.focus();
+  editName.select();
+}
+
+function closeEditor() {
+  editing = null;
+  render();
+}
+
 function render() {
-  const adding = !form.hidden;
-  chipsEl.hidden = adding;
-  addBtn.hidden = adding;
-  gridBtn.hidden = adding || focused === null;
+  editForm.hidden = editing === null;
+  const busy = !form.hidden || editing !== null;
+  chipsEl.hidden = busy;
+  addBtn.hidden = busy;
+  gridBtn.hidden = busy || focused === null;
   emptyEl.hidden = accounts.length > 0;
 
   chipsEl.replaceChildren(
@@ -122,7 +150,10 @@ function render() {
       const name = document.createElement("span");
       name.className = "name";
       name.textContent = acc.name;
-      name.title = `${acc.url}\nClique para expandir`;
+      const hours = acc.reload_hours ?? 0;
+      name.title =
+        `${acc.url}\nClique para expandir` +
+        (hours ? `\nRecarrega a cada ${hours} ${hours === 1 ? "hora" : "horas"}` : "");
       name.addEventListener("click", () => setFocus(focused === acc.id ? null : acc.id));
 
       const muteBtn = button(acc.muted ? "🔇" : "🔊", acc.muted ? "Ativar som" : "Silenciar", async () => {
@@ -174,7 +205,17 @@ refresh();
         removing ? "danger" : "",
       );
 
-      chip.append(dot, name, zoomEl, muteBtn, reloadBtn, removeBtn);
+      const settingsBtn = button("⚙", "Editar conta (nome e recarga programada)", () => openEditor(acc));
+
+      chip.append(dot, name);
+      if (hours) {
+        const timer = document.createElement("span");
+        timer.className = "timer";
+        timer.textContent = `⏱${hours}h`;
+        timer.title = `Recarrega a cada ${hours} ${hours === 1 ? "hora" : "horas"}`;
+        chip.append(timer);
+      }
+      chip.append(zoomEl, muteBtn, reloadBtn, settingsBtn, removeBtn);
       return chip;
     }),
   );
@@ -199,6 +240,7 @@ async function refresh() {
 }
 
 addBtn.addEventListener("click", () => {
+  editing = null;
   form.hidden = false;
   nameInput.value = "";
   urlInput.value = accounts.at(-1)?.url ?? "";
@@ -229,6 +271,25 @@ form.addEventListener("keydown", (e) => {
 });
 
 gridBtn.addEventListener("click", () => setFocus(null));
+
+editForm.addEventListener("submit", async (e) => {
+  e.preventDefault();
+  if (!editing) return;
+  const updated = await call<Account>("update_account", {
+    id: editing.id,
+    name: editName.value,
+    reloadHours: Number(editReload.value),
+  });
+  if (!updated) return;
+  editing = null;
+  await refresh();
+});
+
+$<HTMLButtonElement>("edit-cancel").addEventListener("click", closeEditor);
+
+editForm.addEventListener("keydown", (e) => {
+  if (e.key === "Escape") closeEditor();
+});
 
 listen<StatusEvent>("account-status", ({ payload }) => {
   statuses.set(payload.id, payload);

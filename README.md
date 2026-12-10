@@ -7,6 +7,7 @@ Navegador multi-conta para jogos idle, para Linux, Windows e macOS (Tauri 2).
 - **Roda minimizado**: um script injetado faz a página sempre se declarar visível e com foco, e mantém o `requestAnimationFrame` rodando.
 - **Zoom por conta**: botões − / + em cada conta (25% a 200%), salvo junto com a conta. Útil para caber jogos de tamanho fixo na grade.
 - **Notificações**: aviso do sistema quando uma conta fica mais de 2 minutos fora do ar, quando volta, e quando cai 3 vezes em 10 minutos. Liga/desliga pelo sino 🔔 na barra.
+- **Recarga programada**: cada conta pode recarregar sozinha a cada 1–24 horas (botão ⚙ da conta), para o jogo não ficar lento depois de muitas horas aberto. O ⚙ também renomeia a conta.
 - **Bandeja do sistema**: fechar a janela deixa o app rodando na bandeja (as contas continuam ativas). Menu: mostrar, recarregar todas as contas, abrir com o sistema, sair.
 - **Abrir com o sistema**: opção no menu da bandeja. Ao iniciar com o sistema, o app vai direto para a bandeja.
 - **Uma instância só**: abrir o app de novo só mostra a janela que já está rodando.
@@ -78,6 +79,7 @@ Remover uma conta pelo app apaga também a sessão dela.
 | `src-tauri/src/win.rs` | Watchdog do WebView2 (Windows): mesmas funções, mais os perfis e as flags do Chromium |
 | `src-tauri/src/monitor.rs` | Saúde das contas e notificações (fora do ar, voltou, queda repetida, precisa de você) |
 | `src-tauri/src/jogo.rs`, `jogos.js` | Estado dentro do jogo em sites conhecidos (pokeidle.io): sem conexão, conta tomada, login (com testes) |
+| `src-tauri/src/schedule.rs` | Recarga programada por conta |
 | `src-tauri/src/tray.rs` | Ícone na bandeja, menu e abrir com o sistema |
 | `src-tauri/src/links.rs` | Decide se uma nova janela abre no app ou no navegador padrão (com testes) |
 | `src-tauri/src/keepalive.js` | Injetado em cada página para o jogo não pausar em segundo plano |

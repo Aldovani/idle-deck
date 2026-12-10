@@ -10,6 +10,7 @@ use tauri_plugin_opener::OpenerExt;
 
 use jogo::Jogo;
 use monitor::Monitor;
+use schedule::Scheduler;
 use tauri::{
     webview::{NewWindowResponse, WebviewBuilder},
     window::WindowBuilder,
@@ -20,6 +21,7 @@ use tauri::{
 mod jogo;
 mod links;
 mod monitor;
+mod schedule;
 mod tray;
 
 #[cfg(target_os = "linux")]
@@ -51,6 +53,9 @@ pub struct Account {
     /// Zoom da página (1.0 = 100%).
     #[serde(default = "default_zoom")]
     pub zoom: f64,
+    /// Recarga programada a cada N horas (0 = desligada).
+    #[serde(default)]
+    pub reload_hours: u32,
 }
 
 fn default_zoom() -> f64 {
@@ -266,6 +271,9 @@ fn spawn_account(app: &AppHandle, window: &Window, acc: &Account) -> Result<(), 
         .map_err(|e| e.to_string())?;
 
     platform::attach_watchdog(app.clone(), &webview, acc.id.clone(), acc.muted);
+    if let Some(scheduler) = app.try_state::<Scheduler>() {
+        scheduler.touch(&acc.id);
+    }
     if (acc.zoom - 1.0).abs() > f64::EPSILON {
         let _ = webview.set_zoom(acc.zoom);
     }
@@ -383,6 +391,7 @@ async fn add_account(app: AppHandle, name: String, url: String) -> Result<Accoun
         url: url.to_string(),
         muted: false,
         zoom: 1.0,
+        reload_hours: 0,
     };
 
     let window = app.get_window("main").ok_or("janela principal não encontrada")?;
@@ -407,6 +416,7 @@ fn remove_account(app: AppHandle, id: String) -> Result<(), String> {
     }
     app.state::<Monitor>().forget(&id);
     app.state::<Jogo>().forget(&id);
+    app.state::<Scheduler>().forget(&id);
     if let Some(wv) = app.get_webview(&webview_label(&id)) {
         let _ = wv.close();
     }
@@ -445,6 +455,7 @@ fn reload_account(app: AppHandle, id: String) -> Result<(), String> {
         .get_webview(&webview_label(&id))
         .ok_or("conta não encontrada")?;
     platform::hard_reload(&wv);
+    app.state::<Scheduler>().touch(&id);
     Ok(())
 }
 
@@ -501,6 +512,7 @@ pub(crate) fn reload_all(app: &AppHandle) {
     for id in ids {
         if let Some(wv) = app.get_webview(&webview_label(&id)) {
             platform::hard_reload(&wv);
+            app.state::<Scheduler>().touch(&id);
         }
     }
 }
@@ -523,6 +535,42 @@ fn hide_to_tray(app: &AppHandle) {
             "As contas seguem ativas na bandeja do sistema. Para sair, use \"Sair do Idle Deck\" no ícone da bandeja.",
         );
     }
+}
+
+/// Edita nome e recarga programada de uma conta.
+#[tauri::command]
+fn update_account(
+    app: AppHandle,
+    id: String,
+    name: String,
+    reload_hours: u32,
+) -> Result<Account, String> {
+    let name = name.trim();
+    if name.is_empty() {
+        return Err("Informe um nome para a conta".into());
+    }
+    if !schedule::ALLOWED_HOURS.contains(&reload_hours) {
+        return Err("Intervalo de recarga inválido".into());
+    }
+    let state = app.state::<AppState>();
+    let updated = {
+        let mut accounts = state.accounts.lock().unwrap();
+        let acc = accounts
+            .iter_mut()
+            .find(|a| a.id == id)
+            .ok_or("conta não encontrada")?;
+        let schedule_changed = acc.reload_hours != reload_hours;
+        acc.name = name.chars().take(40).collect();
+        acc.reload_hours = reload_hours;
+        let updated = acc.clone();
+        state.save(&accounts)?;
+        if schedule_changed {
+            // O novo intervalo conta a partir de agora.
+            app.state::<Scheduler>().touch(&id);
+        }
+        updated
+    };
+    Ok(updated)
 }
 
 #[tauri::command]
@@ -579,6 +627,7 @@ pub fn run() {
             set_muted,
             set_focus_account,
             set_zoom,
+            update_account,
             get_settings,
             set_notifications
         ])
@@ -603,6 +652,8 @@ pub fn run() {
             mac::prevent_app_nap();
 
             app.manage(Monitor::default());
+            app.manage(Scheduler::default());
+            schedule::start(app.handle().clone());
             monitor::start(app.handle().clone());
             app.manage(Jogo::default());
             jogo::start(app.handle().clone());
