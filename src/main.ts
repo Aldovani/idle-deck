@@ -18,7 +18,7 @@ type Account = {
   /** Fora de vista, no máximo tantos quadros/s (0 = rodar normal). */
   economia: number;
 };
-type Settings = { notifications: boolean; layout: string; celular: string };
+type Settings = { notifications: boolean; layout: string; celular: string; resumo_hora: string };
 
 /** Níveis de zoom oferecidos pelos botões − e +. */
 const ZOOM_STEPS = [0.25, 0.33, 0.5, 0.67, 0.75, 0.8, 0.9, 1, 1.1, 1.25, 1.5, 1.75, 2];
@@ -79,6 +79,9 @@ const avisosPc = $<HTMLInputElement>("avisos-pc");
 const avisosCelular = $<HTMLInputElement>("avisos-celular");
 const avisosTestar = $<HTMLButtonElement>("avisos-testar");
 const avisosResultado = $<HTMLSpanElement>("avisos-resultado");
+const avisosResumo = $<HTMLSelectElement>("avisos-resumo");
+const avisosResumoHora = $<HTMLInputElement>("avisos-resumo-hora");
+const avisosResumoAgora = $<HTMLButtonElement>("avisos-resumo-agora");
 const muteAllBtn = $<HTMLButtonElement>("mute-all-btn");
 const reloadAllBtn = $<HTMLButtonElement>("reload-all-btn");
 const updateBtn = $<HTMLButtonElement>("update-btn");
@@ -92,7 +95,7 @@ const usage = new Map<string, Usage>();
 let focused: string | null = null;
 let confirmingRemove: string | null = null;
 let errorTimer: number | undefined;
-let settings: Settings = { notifications: true, layout: "auto", celular: "" };
+let settings: Settings = { notifications: true, layout: "auto", celular: "", resumo_hora: "" };
 /** Conta sendo editada no formulário da barra. */
 let editing: Account | null = null;
 /** Painel de avisos (🔔) aberto. */
@@ -147,6 +150,7 @@ function renderNotifyBtn() {
   notifyBtn.title =
     (settings.notifications ? "Notificações ligadas neste computador" : "Notificações desligadas neste computador") +
     (celular ? "\nAvisos também no celular" : "") +
+    (celular && settings.resumo_hora ? `\nResumo diário às ${settings.resumo_hora}` : "") +
     "\nClique para configurar os avisos";
 }
 
@@ -594,29 +598,54 @@ notifyBtn.addEventListener("click", () => {
   avisosOpen = true;
   avisosPc.checked = settings.notifications;
   avisosCelular.value = settings.celular;
+  avisosResumo.value = settings.resumo_hora ? "on" : "";
+  avisosResumoHora.value = settings.resumo_hora || "08:00";
+  avisosResumoHora.hidden = !settings.resumo_hora;
   resultado("", "");
   render();
   avisosCelular.focus();
 });
 
-avisosTestar.addEventListener("click", async () => {
-  avisosTestar.disabled = true;
-  resultado("Mandando uma mensagem de teste…", "");
+/** Manda algo para o link digitado (ainda não salvo) e mostra se deu certo. */
+async function mandarTeste(btn: HTMLButtonElement, cmd: string, enviando: string, ok: string) {
+  btn.disabled = true;
+  resultado(enviando, "");
   try {
-    await invoke("testar_celular", { celular: avisosCelular.value });
-    resultado("✓ Mandei uma mensagem de teste. Se chegou no celular, é só salvar.", "ok");
+    await invoke(cmd, { celular: avisosCelular.value });
+    resultado(ok, "ok");
   } catch (e) {
     resultado(String(e), "erro");
   } finally {
-    avisosTestar.disabled = false;
+    btn.disabled = false;
   }
+}
+
+avisosTestar.addEventListener("click", () =>
+  mandarTeste(
+    avisosTestar,
+    "testar_celular",
+    "Mandando uma mensagem de teste…",
+    "✓ Mandei uma mensagem de teste. Se chegou no celular, é só salvar.",
+  ),
+);
+avisosResumoAgora.addEventListener("click", () =>
+  mandarTeste(avisosResumoAgora, "testar_resumo", "Mandando o resumo…", "✓ Mandei o resumo das contas para o link."),
+);
+avisosResumo.addEventListener("change", () => {
+  avisosResumoHora.hidden = avisosResumo.value !== "on";
+  if (!avisosResumoHora.hidden) avisosResumoHora.focus();
 });
 
 avisosForm.addEventListener("submit", async (e) => {
   e.preventDefault();
-  const novo = { notifications: avisosPc.checked, celular: avisosCelular.value.trim() };
+  const resumo = avisosResumo.value === "on" ? avisosResumoHora.value : "";
+  if (resumo && !avisosCelular.value.trim()) {
+    resultado("O resumo diário vai para o celular: cole o link acima primeiro.", "erro");
+    return;
+  }
+  const novo = { notifications: avisosPc.checked, celular: avisosCelular.value.trim(), resumo_hora: resumo };
   try {
-    await invoke("set_avisos", novo);
+    await invoke("set_avisos", { notifications: novo.notifications, celular: novo.celular, resumo });
   } catch (err) {
     resultado(String(err), "erro");
     return;

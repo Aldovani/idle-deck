@@ -64,7 +64,7 @@ pub struct Monitor {
 /// Aviso pendente: (id da conta, título com `{name}`, corpo).
 type Alert = (String, String, String);
 
-fn fmt_duration(d: Duration) -> String {
+pub(crate) fn fmt_duration(d: Duration) -> String {
     let mins = d.as_secs() / 60;
     match mins {
         0 => format!("{}s", d.as_secs()),
