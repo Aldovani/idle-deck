@@ -283,6 +283,7 @@ async function loadHistorico(acc: Account) {
 }
 
 function openEditor(acc: Account) {
+  resetSair();
   form.hidden = true;
   avisosOpen = false;
   editing = acc;
@@ -809,6 +810,28 @@ editForm.addEventListener("submit", async (e) => {
 });
 
 $<HTMLButtonElement>("edit-cancel").addEventListener("click", closeEditor);
+
+// Sair da conta: o segundo clique (em até 4 s) confirma.
+const sairBtn = $<HTMLButtonElement>("edit-sair");
+let sairTimer: number | undefined;
+function resetSair() {
+  clearTimeout(sairTimer);
+  sairBtn.textContent = "Sair da conta…";
+  sairBtn.classList.remove("danger");
+}
+sairBtn.addEventListener("click", async () => {
+  if (!editing) return;
+  if (!sairBtn.classList.contains("danger")) {
+    sairBtn.textContent = "Apagar o login e os dados salvos desta conta?";
+    sairBtn.classList.add("danger");
+    sairTimer = window.setTimeout(resetSair, 4000);
+    return;
+  }
+  resetSair();
+  const id = editing.id;
+  if ((await call("sair_da_conta", { id })) === undefined) return;
+  closeEditor();
+});
 
 editForm.addEventListener("keydown", (e) => {
   if (e.key === "Escape") closeEditor();

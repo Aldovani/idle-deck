@@ -247,3 +247,6 @@ button.danger { color: var(--bad); }
 .faixa .pouco { background: var(--warn); }
 .faixa .muito { background: var(--bad); }
 .faixa-legenda { display: flex; justify-content: space-between; max-width: 560px; color: var(--muted); font-size: 11px; }
+/* "Sair da conta" fica na ponta direita, longe do Salvar. */
+.edit-actions .sair { margin-left: auto; color: var(--muted); }
+.edit-actions .sair.danger { color: var(--bad); }
