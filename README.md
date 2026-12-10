@@ -1,6 +1,6 @@
 # Idle Deck
 
-Navegador multi-conta para jogos idle, para Linux e Windows (Tauri 2).
+Navegador multi-conta para jogos idle, para Linux, Windows e macOS (Tauri 2).
 
 - **Uma sessão por conta**: cada conta tem seus próprios cookies, localStorage e IndexedDB, então dá para logar em contas diferentes do mesmo jogo.
 - **Lado a lado**: todas as contas numa janela só, em grade automática. Clique no nome de uma conta para expandi-la (as outras continuam rodando).
@@ -12,21 +12,23 @@ Navegador multi-conta para jogos idle, para Linux e Windows (Tauri 2).
 
 ## Plataformas
 
-| | Linux | Windows |
-|---|---|---|
-| Navegador interno | WebKitGTK | WebView2 (Edge) |
-| Sessão por conta | diretório de dados próprio | perfil WebView2 próprio (um navegador compartilhado) |
-| Não pausar em segundo plano | script injetado | script injetado + flags do Chromium |
-| Sem rede | página "sem conexão" + novas tentativas | igual |
-| Crash da página | recarrega | recarrega |
-| Página travada (~60s) | reinicia o processo da página | recria a view da conta |
-| Navegador interno fechou | n/a | reinicia o app |
+| | Linux | Windows | macOS (14+) |
+|---|---|---|---|
+| Navegador interno | WebKitGTK | WebView2 (Edge) | WKWebView (Safari) |
+| Sessão por conta | diretório de dados próprio | perfil WebView2 (um navegador compartilhado) | `WKWebsiteDataStore` próprio |
+| Não pausar em segundo plano | script injetado | script + flags do Chromium | script + App Nap desligado + `inactiveSchedulingPolicy = none` |
+| Sem rede | página "sem conexão" + novas tentativas | igual | igual (detectado por ping) |
+| Crash da página | recarrega | recarrega | recarrega (nativo do Tauri) |
+| Página travada (~60s) | reinicia o processo da página | recria a view da conta | recria a view da conta |
+| Navegador interno fechou | n/a | reinicia o app | n/a |
+| Silenciar | API do WebKitGTK | API do WebView2 | API privada do WebKit (`_setPageMuted:`) |
 
-macOS ainda não é suportado.
+No macOS o app não é assinado por um desenvolvedor Apple. Na primeira vez, abra com **botão direito > Abrir**,
+ou rode `xattr -cr "/Applications/Idle Deck.app"`.
 
 ## Instaladores
 
-O workflow `.github/workflows/build.yml` gera os instaladores do Windows (`.exe`/`.msi`) e do Linux (`.deb`/`.AppImage`).
+O workflow `.github/workflows/build.yml` gera os instaladores do Windows (`.exe`/`.msi`), do macOS (`.dmg` universal) e do Linux (`.deb`/`.AppImage`).
 Ele roda pela aba **Actions > build > Run workflow** ou ao publicar uma tag `v*`. Os arquivos ficam nos artefatos da execução.
 
 ## Requisitos para compilar no Linux (Ubuntu/Debian)
@@ -58,6 +60,7 @@ Remover uma conta pelo app apaga também a sessão dela.
 |---|---|
 | `src-tauri/src/lib.rs` | Janela, contas, layout em grade e comandos chamados pela barra |
 | `src-tauri/src/linux.rs` | Watchdog do WebKitGTK: novas tentativas, crash, travamento e mudo |
+| `src-tauri/src/mac.rs` | Watchdog do macOS: App Nap, ping, sem conexão, travamento e mudo |
 | `src-tauri/src/win.rs` | Watchdog do WebView2 (Windows): mesmas funções, mais os perfis e as flags do Chromium |
 | `src-tauri/src/keepalive.js` | Injetado em cada página para o jogo não pausar em segundo plano |
 | `src/main.ts`, `index.html` | Barra de controle (adicionar, recarregar, silenciar, expandir, remover) |

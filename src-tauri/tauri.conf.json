@@ -21,14 +21,17 @@
       "deb",
       "appimage",
       "nsis",
-      "msi"
+      "msi",
+      "app",
+      "dmg"
     ],
     "icon": [
       "icons/32x32.png",
       "icons/128x128.png",
       "icons/128x128@2x.png",
       "icons/icon.png",
-      "icons/icon.ico"
+      "icons/icon.ico",
+      "icons/icon.icns"
     ],
     "category": "Game",
     "windows": {
@@ -36,6 +39,10 @@
         "type": "downloadBootstrapper",
         "silent": true
       }
+    },
+    "macOS": {
+      "minimumSystemVersion": "14.0",
+      "signingIdentity": "-"
     }
   }
 }

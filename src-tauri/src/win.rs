@@ -49,19 +49,6 @@ fn retry_delay(attempt: u32) -> Duration {
     Duration::from_secs((5u64 << attempt.min(5)).min(120))
 }
 
-/// Identificador de perfil WebView2 estável para cada conta.
-pub fn profile_id(account_id: &str) -> [u8; 16] {
-    let fnv = |seed: u64| {
-        account_id
-            .bytes()
-            .fold(seed, |h, b| (h ^ b as u64).wrapping_mul(0x0100_0000_01b3))
-    };
-    let mut out = [0u8; 16];
-    out[..8].copy_from_slice(&fnv(0xcbf2_9ce4_8422_2325).to_be_bytes());
-    out[8..].copy_from_slice(&fnv(0x8422_2325_cbf2_9ce4).to_be_bytes());
-    out
-}
-
 /// Estado do watchdog de uma conta (compartilhado entre a UI e a thread de checagem).
 #[derive(Default)]
 struct Watch {

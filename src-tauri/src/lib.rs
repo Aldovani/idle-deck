@@ -21,6 +21,10 @@ use linux as platform;
 mod win;
 #[cfg(target_os = "windows")]
 use win as platform;
+#[cfg(target_os = "macos")]
+mod mac;
+#[cfg(target_os = "macos")]
+use mac as platform;
 
 /// Altura da barra de controle no topo da janela (px lógicos).
 const TOOLBAR_HEIGHT: f64 = 52.0;
@@ -50,8 +54,8 @@ struct AppState {
     /// Conta expandida ocupando a área toda (as outras continuam rodando).
     focused: Mutex<Option<String>>,
     store_file: PathBuf,
-    /// Sessões por conta (Linux). No Windows as sessões são perfis do WebView2.
-    #[cfg_attr(target_os = "windows", allow(dead_code))]
+    /// Sessões por conta (Linux). No Windows e no macOS as sessões são perfis do navegador.
+    #[cfg_attr(not(target_os = "linux"), allow(dead_code))]
     sessions_dir: PathBuf,
 }
 
@@ -66,6 +70,32 @@ impl AppState {
 
 pub(crate) fn webview_label(id: &str) -> String {
     format!("acc-{id}")
+}
+
+/// Identificador estável do perfil de navegador da conta (Windows e macOS).
+#[cfg(any(target_os = "windows", target_os = "macos"))]
+pub(crate) fn profile_id(account_id: &str) -> [u8; 16] {
+    let fnv = |seed: u64| {
+        account_id
+            .bytes()
+            .fold(seed, |h, b| (h ^ b as u64).wrapping_mul(0x0100_0000_01b3))
+    };
+    let mut out = [0u8; 16];
+    out[..8].copy_from_slice(&fnv(0xcbf2_9ce4_8422_2325).to_be_bytes());
+    out[8..].copy_from_slice(&fnv(0x8422_2325_cbf2_9ce4).to_be_bytes());
+    out
+}
+
+/// URL configurada de uma conta.
+#[cfg_attr(not(target_os = "macos"), allow(dead_code))]
+pub(crate) fn account_url(app: &AppHandle, id: &str) -> Option<String> {
+    app.state::<AppState>()
+        .accounts
+        .lock()
+        .unwrap()
+        .iter()
+        .find(|a| a.id == id)
+        .map(|a| a.url.clone())
 }
 
 pub(crate) fn emit_status(app: &AppHandle, id: &str, status: &'static str, detail: Option<String>) {
@@ -94,7 +124,7 @@ pub(crate) fn offline_page(error: &str, retry_in: Duration) -> String {
 <div><div style="font-size:18px;font-weight:600;margin-bottom:6px">Sem conexão</div>
 <div style="color:#8b92a3;max-width:420px;padding:0 16px">{error}</div>
 <div style="margin-top:12px;color:#f0b429">Nova tentativa em <span id="s">{secs}</span>s</div></div>
-<script>let s={secs};setInterval(()=>{{if(s>0)document.getElementById("s").textContent=--s}},1000)</script>"#,
+<script>window.__idleDeckOffline=true;let s={secs};setInterval(()=>{{if(s>0)document.getElementById("s").textContent=--s}},1000)</script>"#,
         secs = retry_in.as_secs()
     )
 }
@@ -130,10 +160,20 @@ fn spawn_account(app: &AppHandle, window: &Window, acc: &Account) -> Result<(), 
     #[cfg(target_os = "windows")]
     {
         builder = builder
-            .profile_identifier(win::profile_id(&acc.id))
+            .profile_identifier(profile_id(&acc.id))
             .additional_browser_args(win::BROWSER_ARGS);
     }
-    #[cfg(not(target_os = "windows"))]
+    #[cfg(target_os = "macos")]
+    {
+        let handle = app.clone();
+        builder = builder
+            .profile_identifier(profile_id(&acc.id))
+            .background_throttling(tauri::utils::config::BackgroundThrottlingPolicy::Disabled)
+            .on_page_load(move |wv, payload| {
+                mac::on_page_load(&handle, wv.label(), payload.event(), payload.url())
+            });
+    }
+    #[cfg(target_os = "linux")]
     {
         let data_dir = app.state::<AppState>().sessions_dir.join(&acc.id);
         fs::create_dir_all(&data_dir).map_err(|e| e.to_string())?;
@@ -148,17 +188,14 @@ fn spawn_account(app: &AppHandle, window: &Window, acc: &Account) -> Result<(), 
         )
         .map_err(|e| e.to_string())?;
 
-    #[cfg(any(target_os = "linux", target_os = "windows"))]
     platform::attach_watchdog(app.clone(), &webview, acc.id.clone(), acc.muted);
-    #[cfg(not(any(target_os = "linux", target_os = "windows")))]
-    let _ = webview;
 
     Ok(())
 }
 
 /// Fecha e recria o webview de uma conta (página travada sem recuperação).
 /// Bloqueia: chamar fora da thread principal.
-#[cfg(target_os = "windows")]
+#[cfg(any(target_os = "windows", target_os = "macos"))]
 pub(crate) fn respawn_account(app: &AppHandle, id: &str) {
     let label = webview_label(id);
     if let Some(wv) = app.get_webview(&label) {
@@ -299,16 +336,16 @@ fn remove_account(app: AppHandle, id: String) -> Result<(), String> {
     relayout(&app);
 
     // Apaga a sessão (login, cookies) depois que o processo web encerrar.
-    #[cfg(target_os = "windows")]
+    #[cfg(any(target_os = "windows", target_os = "macos"))]
     {
-        win::detach(&id);
+        platform::detach(&id);
         let app = app.clone();
         std::thread::spawn(move || {
             std::thread::sleep(Duration::from_secs(2));
-            let _ = tauri::async_runtime::block_on(app.remove_profile(win::profile_id(&id)));
+            let _ = tauri::async_runtime::block_on(app.remove_profile(profile_id(&id)));
         });
     }
-    #[cfg(not(target_os = "windows"))]
+    #[cfg(target_os = "linux")]
     {
         let dir = state.sessions_dir.join(&id);
         std::thread::spawn(move || {
@@ -324,13 +361,8 @@ fn reload_account(app: AppHandle, id: String) -> Result<(), String> {
     let wv = app
         .get_webview(&webview_label(&id))
         .ok_or("conta não encontrada")?;
-    #[cfg(any(target_os = "linux", target_os = "windows"))]
-    {
-        platform::hard_reload(&wv);
-        Ok(())
-    }
-    #[cfg(not(any(target_os = "linux", target_os = "windows")))]
-    wv.reload().map_err(|e| e.to_string())
+    platform::hard_reload(&wv);
+    Ok(())
 }
 
 #[tauri::command]
@@ -345,7 +377,6 @@ fn set_muted(app: AppHandle, id: String, muted: bool) -> Result<(), String> {
         acc.muted = muted;
         state.save(&accounts)?;
     }
-    #[cfg(any(target_os = "linux", target_os = "windows"))]
     if let Some(wv) = app.get_webview(&webview_label(&id)) {
         platform::set_muted(&wv, muted);
     }
@@ -383,6 +414,9 @@ pub fn run() {
                 .and_then(|s| serde_json::from_str(&s).ok())
                 .unwrap_or_default();
 
+            #[cfg(target_os = "macos")]
+            mac::prevent_app_nap();
+
             app.manage(AppState {
                 accounts: Mutex::new(accounts.clone()),
                 focused: Mutex::new(None),
@@ -413,10 +447,7 @@ pub fn run() {
                 LogicalPosition::new(0.0, 0.0),
                 LogicalSize::new(width, TOOLBAR_HEIGHT),
             )?;
-            #[cfg(any(target_os = "linux", target_os = "windows"))]
             platform::reload_on_crash(&toolbar);
-            #[cfg(not(any(target_os = "linux", target_os = "windows")))]
-            let _ = toolbar;
 
             let handle = app.handle().clone();
             for acc in &accounts {
