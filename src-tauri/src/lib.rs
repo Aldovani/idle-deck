@@ -55,10 +55,26 @@ mod mac;
 #[cfg(target_os = "macos")]
 use mac as platform;
 
-/// Altura da barra de controle no topo da janela (px lógicos).
-const TOOLBAR_HEIGHT: f64 = 52.0;
-/// Espaço entre as contas na grade (px lógicos).
-const GAP: f64 = 2.0;
+/// Espaço entre as contas na grade, e entre elas e a interface em volta (px lógicos).
+const GAP: f64 = 10.0;
+
+/// Espaço que a interface (webview `toolbar`, que ocupa a janela toda) usa em
+/// volta da área das contas: barra lateral, painel à direita e barra de baixo.
+#[derive(Debug, Clone, Copy, PartialEq, Deserialize)]
+pub(crate) struct Chrome {
+    left: f64,
+    right: f64,
+    bottom: f64,
+}
+
+/// Antes de a interface avisar: barra lateral de 300 px e barra de baixo de 40 px.
+const CHROME_INICIAL: Chrome = Chrome { left: 300.0, right: 0.0, bottom: 40.0 };
+
+/// Retângulo das contas (x, y, largura, altura) numa janela `w` × `h`.
+fn area_das_contas(chrome: Chrome, w: f64, h: f64) -> (f64, f64, f64, f64) {
+    let x = chrome.left + GAP;
+    (x, GAP, (w - chrome.left - chrome.right - 2.0 * GAP).max(1.0), (h - chrome.bottom - 2.0 * GAP).max(1.0))
+}
 const KEEPALIVE_JS: &str = include_str!("keepalive.js");
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -176,8 +192,8 @@ pub struct StatusEvent {
 pub(crate) struct AppState {
     pub(crate) accounts: Mutex<Vec<Account>>,
     pub(crate) settings: Mutex<Settings>,
-    /// Altura da barra: cresce enquanto o painel de edição está aberto.
-    bar_h: Mutex<f64>,
+    /// Espaço da interface em volta das contas (ver `set_chrome`).
+    chrome: Mutex<Chrome>,
     settings_file: PathBuf,
     /// Conta expandida ocupando a área toda (as outras continuam rodando).
     focused: Mutex<Option<String>>,
@@ -420,7 +436,7 @@ fn spawn_account(app: &AppHandle, window: &Window, acc: &Account) -> Result<(), 
     let webview = window
         .add_child(
             builder,
-            LogicalPosition::new(0.0, TOOLBAR_HEIGHT),
+            LogicalPosition::new(CHROME_INICIAL.left + GAP, GAP),
             LogicalSize::new(200.0, 200.0),
         )
         .map_err(|e| e.to_string())?;
@@ -473,24 +489,21 @@ fn relayout(app: &AppHandle) {
     let state = app.state::<AppState>();
     let accounts = state.accounts.lock().unwrap().clone();
     let focused = state.focused.lock().unwrap().clone();
-    // Com o painel de edição aberto a barra cresce (sem passar da janela).
-    let bar = state.bar_h.lock().unwrap().min(size.height - 40.0).max(TOOLBAR_HEIGHT);
+    let chrome = *state.chrome.lock().unwrap();
 
-    // Sem contas, a barra ocupa a janela inteira para mostrar o estado vazio.
+    // A interface ocupa sempre a janela inteira; as contas ficam por cima dela.
     if let Some(toolbar) = app.get_webview("toolbar") {
-        let h = if accounts.is_empty() { size.height } else { bar };
         let _ = toolbar.set_position(LogicalPosition::new(0.0, 0.0));
-        let _ = toolbar.set_size(LogicalSize::new(size.width, h));
+        let _ = toolbar.set_size(LogicalSize::new(size.width, size.height));
     }
-    let area_w = size.width.max(1.0);
-    let area_h = (size.height - bar).max(1.0);
+    let (x0, y0, area_w, area_h) = area_das_contas(chrome, size.width, size.height);
 
     let focused = focused.filter(|f| accounts.iter().any(|a| &a.id == f && !a.paused));
     if let Some(focused) = focused {
         for acc in &accounts {
             let Some(wv) = app.get_webview(&webview_label(&acc.id)) else { continue };
             if acc.id == focused {
-                let _ = wv.set_position(LogicalPosition::new(0.0, bar));
+                let _ = wv.set_position(LogicalPosition::new(x0, y0));
                 let _ = wv.set_size(LogicalSize::new(area_w, area_h));
             } else {
                 // Encolhida para 1px, mas mapeada: continua rodando normalmente.
@@ -507,7 +520,7 @@ fn relayout(app: &AppHandle) {
     let cells = layout::cells(chosen, active.len(), area_w, area_h, GAP);
     for (acc, cell) in active.into_iter().zip(cells) {
         let Some(wv) = app.get_webview(&webview_label(&acc.id)) else { continue };
-        let _ = wv.set_position(LogicalPosition::new(cell.x, bar + cell.y));
+        let _ = wv.set_position(LogicalPosition::new(x0 + cell.x, y0 + cell.y));
         let _ = wv.set_size(LogicalSize::new(cell.w, cell.h));
     }
 }
@@ -839,12 +852,25 @@ fn disponibilidade_24h(app: AppHandle) -> HashMap<String, f64> {
     app.state::<disponibilidade::Disponibilidade>().todas_24h()
 }
 
-/// Altura da barra: a do painel de edição enquanto ele está aberto, ou `None`
-/// para voltar à normal.
+/// Espaço da interface em volta das contas: barra lateral (`left`), painel
+/// aberto à direita (`right`) e barra de baixo (`bottom`). A interface avisa
+/// quando abre ou fecha um painel e quando a janela muda de tamanho.
 #[tauri::command]
-fn set_toolbar_height(app: AppHandle, height: Option<f64>) {
-    *app.state::<AppState>().bar_h.lock().unwrap() = height.unwrap_or(TOOLBAR_HEIGHT).clamp(TOOLBAR_HEIGHT, 600.0);
+fn set_chrome(app: AppHandle, left: f64, right: f64, bottom: f64) -> Result<(), String> {
+    if ![left, right, bottom].iter().all(|v| v.is_finite() && *v >= 0.0) {
+        return Err("margens inválidas".into());
+    }
+    let novo = Chrome { left, right, bottom };
+    {
+        let state = app.state::<AppState>();
+        let mut chrome = state.chrome.lock().unwrap();
+        if *chrome == novo {
+            return Ok(());
+        }
+        *chrome = novo;
+    }
     relayout(&app);
+    Ok(())
 }
 
 #[tauri::command]
@@ -1037,7 +1063,7 @@ pub fn run() {
             set_zoom,
             update_account,
             get_settings,
-            set_toolbar_height,
+            set_chrome,
             historico,
             quedas_24h,
             disponibilidade,
@@ -1093,7 +1119,7 @@ pub fn run() {
                 settings: Mutex::new(settings),
                 settings_file,
                 focused: Mutex::new(None),
-                bar_h: Mutex::new(TOOLBAR_HEIGHT),
+                chrome: Mutex::new(CHROME_INICIAL),
                 store_file,
                 backups,
                 sessions_dir,
@@ -1106,13 +1132,11 @@ pub fn run() {
             let window = WindowBuilder::new(app, "main")
                 .title("Idle Deck")
                 .inner_size(1400.0, 900.0)
-                .min_inner_size(640.0, 400.0)
+                // Barra lateral (300) + painel (344) + um pouco de espaço para as contas.
+                .min_inner_size(960.0, 600.0)
                 .build()?;
 
-            let width = window
-                .inner_size()?
-                .to_logical::<f64>(window.scale_factor()?)
-                .width;
+            let tamanho = window.inner_size()?.to_logical::<f64>(window.scale_factor()?);
             #[allow(unused_mut)]
             let mut toolbar_builder =
                 WebviewBuilder::new("toolbar", WebviewUrl::App("index.html".into()));
@@ -1124,7 +1148,7 @@ pub fn run() {
             let toolbar = window.add_child(
                 toolbar_builder,
                 LogicalPosition::new(0.0, 0.0),
-                LogicalSize::new(width, TOOLBAR_HEIGHT),
+                LogicalSize::new(tamanho.width, tamanho.height),
             )?;
             platform::reload_on_crash(&toolbar);
 
@@ -1165,6 +1189,19 @@ pub fn run() {
 
 #[cfg(test)]
 mod tests {
+    use super::*;
+
+    #[test]
+    fn area_das_contas_desconta_a_interface() {
+        // Barra lateral de 300, barra de baixo de 40, 10 de espaço em volta.
+        assert_eq!(area_das_contas(CHROME_INICIAL, 1400.0, 900.0), (310.0, 10.0, 1080.0, 840.0));
+        // Painel de 344 aberto à direita.
+        let c = Chrome { right: 344.0, ..CHROME_INICIAL };
+        assert_eq!(area_das_contas(c, 1400.0, 900.0), (310.0, 10.0, 736.0, 840.0));
+        // Janela pequena demais: nunca fica com tamanho zero ou negativo.
+        assert_eq!(area_das_contas(c, 500.0, 40.0).2, 1.0);
+    }
+
     #[test]
     fn economia_entra_no_script() {
         assert!(super::keepalive_js(10).contains("const ECONOMIA = 10;"));
