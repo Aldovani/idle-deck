@@ -130,6 +130,17 @@ kbd {
   color: var(--text-secondary);
 }
 .secao span { display: inline-flex; align-items: center; gap: 7px; }
+.secao .secao-direita { gap: 4px; }
+.secao button.icone.pequeno {
+  width: 22px;
+  height: 22px;
+  padding: 0;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--text-tertiary);
+}
+.secao button.icone.pequeno:hover { background: var(--bg-hover); color: var(--text-primary); }
+.secao button.icone.pequeno.desligado { color: var(--warn); }
 #contas-qtd { text-transform: none; letter-spacing: 0; color: var(--text-tertiary); font-variant-numeric: tabular-nums; }
 
 /* ------------------------------------------------------------ barra de cima */
@@ -193,6 +204,8 @@ kbd {
 .aba:hover { background: var(--bg-hover); color: var(--text-primary); }
 .aba.ativa { background: var(--bg-raised); border-color: var(--border-default); color: var(--text-primary); cursor: default; }
 .aba.alvo { background: var(--accent-soft); border-color: var(--accent); color: var(--text-primary); }
+.aba.desativada .nome { color: var(--text-tertiary); text-decoration: line-through; text-decoration-color: var(--text-tertiary); }
+.aba.desativada > .lucide { color: var(--text-tertiary); flex: none; }
 .aba .nome { overflow: hidden; text-overflow: ellipsis; min-width: 0; }
 .aba .qtd { color: var(--text-tertiary); font-size: 11px; font-variant-numeric: tabular-nums; }
 .aba .dot { width: 6px; height: 6px; }
@@ -469,22 +482,6 @@ body.recolhida .topo-lateral > :not(#lateral-btn) { display: none; }
 
 .largo { width: 100%; height: 34px; flex: none; }
 
-.atalhos {
-  margin-top: auto;
-  flex: none;
-  background: var(--bg-base);
-  border: 1px solid var(--border-subtle);
-  border-radius: 10px;
-  padding: 10px 12px 11px;
-  display: flex;
-  flex-direction: column;
-  gap: 8px;
-}
-.atalhos ul { margin: 0; padding: 0; list-style: none; display: flex; flex-direction: column; gap: 6px; }
-.atalhos li { display: flex; align-items: center; gap: 4px; font-size: 11px; color: var(--text-secondary); }
-.atalhos li span { margin-left: 4px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.atalhos p { margin: 0; font-size: 11px; color: var(--text-tertiary); }
-
 /* ------------------------------------------------------------ área das contas */
 
 .area { grid-area: area; min-width: 0; min-height: 0; display: grid; place-items: center; overflow: auto; }
@@ -533,6 +530,7 @@ body.recolhida .topo-lateral > :not(#lateral-btn) { display: none; }
 }
 .area .vazio .importar button:hover { text-decoration: underline; }
 .area .aba-vazia h1 { margin-top: 0; font-size: 18px; }
+.area #grupo-ativar { margin-top: 18px; gap: 7px; height: 34px; padding: 0 14px; }
 
 /* ------------------------------------------------------------ painel à direita */
 
@@ -702,6 +700,42 @@ body.recolhida .topo-lateral > :not(#lateral-btn) { display: none; }
 .alerta { margin: 0; font-size: 12px; color: var(--warn); line-height: 1.5; }
 
 /* + Conta */
+/* Jogo / Twitch / Kick. */
+.tipos {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 2px;
+  padding: 2px;
+  background: var(--bg-base);
+  border: 1px solid var(--border-default);
+  border-radius: 8px;
+}
+.tipos button {
+  height: 30px;
+  padding: 0 8px;
+  gap: 6px;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--text-secondary);
+}
+.tipos button:hover { color: var(--text-primary); }
+.tipos button.ativo { background: var(--bg-raised); color: var(--text-primary); box-shadow: inset 0 0 0 1px var(--border-default); }
+
+/* Campo com o começo do endereço fixo (twitch.tv/…). */
+.prefixo {
+  display: flex;
+  align-items: center;
+  height: 34px;
+  background: var(--bg-base);
+  border: 1px solid var(--border-default);
+  border-radius: 7px;
+  padding-left: 10px;
+  overflow: hidden;
+}
+.prefixo:focus-within { border-color: var(--accent); }
+.prefixo #add-prefixo { color: var(--text-tertiary); white-space: nowrap; user-select: none; }
+.prefixo input { flex: 1; border: 0; background: transparent; height: 32px; padding-left: 1px; border-radius: 0; }
+
 .dica-azul {
   margin: 0;
   display: flex;

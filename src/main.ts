@@ -2,6 +2,8 @@ import "@fontsource-variable/inter";
 import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
 import { getCurrentWindow } from "@tauri-apps/api/window";
+import { Menu, type MenuOptions } from "@tauri-apps/api/menu";
+import { LogicalPosition } from "@tauri-apps/api/dpi";
 import {
   createElement,
   ArrowUp,
@@ -17,6 +19,7 @@ import {
   Copy,
   Cpu,
   Download,
+  Gamepad2,
   GripVertical,
   Info,
   Keyboard,
@@ -28,6 +31,8 @@ import {
   PanelLeftClose,
   PanelLeftOpen,
   Pause,
+  Power,
+  PowerOff,
   Radio,
   Play,
   Plus,
@@ -66,10 +71,12 @@ type Account = {
   offline_fechar: boolean;
   /** A página está fechada porque o canal ficou offline. */
   offline_pausada: boolean;
+  /** A página está fechada porque o grupo (aba) foi desativado. */
+  grupo_pausada: boolean;
 };
 /** Ao vivo ou offline (null: ainda não conferiu) e pontos do canal (Twitch). */
 type Live = { id: string; site: "Twitch" | "Kick"; ao_vivo: boolean | null; pontos: string };
-type Aba = { id: string; nome: string };
+type Aba = { id: string; nome: string; desativada?: boolean };
 type Settings = {
   notifications: boolean;
   layout: string;
@@ -138,6 +145,7 @@ const ICONS = {
   copy: Copy,
   cpu: Cpu,
   download: Download,
+  "gamepad-2": Gamepad2,
   "grip-vertical": GripVertical,
   info: Info,
   keyboard: Keyboard,
@@ -149,6 +157,8 @@ const ICONS = {
   "panel-left-close": PanelLeftClose,
   "panel-left-open": PanelLeftOpen,
   pause: Pause,
+  power: Power,
+  "power-off": PowerOff,
   radio: Radio,
   play: Play,
   plus: Plus,
@@ -212,6 +222,12 @@ const contasQtd = $<HTMLSpanElement>("contas-qtd");
 const form = $<HTMLFormElement>("add-form");
 const nameInput = $<HTMLInputElement>("add-name");
 const urlInput = $<HTMLInputElement>("add-url");
+const urlField = $<HTMLLabelElement>("add-url-field");
+const canalInput = $<HTMLInputElement>("add-canal");
+const canalField = $<HTMLLabelElement>("add-canal-field");
+const addPrefixo = $<HTMLSpanElement>("add-prefixo");
+const addDica = $<HTMLParagraphElement>("add-dica");
+const addDicaTexto = $<HTMLSpanElement>("add-dica-texto");
 const addBtn = $<HTMLButtonElement>("add-btn");
 const gridBtn = $<HTMLButtonElement>("grid-btn");
 const editForm = $<HTMLFormElement>("edit-form");
@@ -249,7 +265,8 @@ const totalCpu = $<HTMLSpanElement>("total-cpu");
 const totalSep = $<HTMLSpanElement>("total-sep");
 const errorEl = $<HTMLParagraphElement>("error");
 const emptyEl = $<HTMLElement>("empty");
-const atalhosArraste = $<HTMLParagraphElement>("atalhos-arraste");
+const grupoBtn = $<HTMLButtonElement>("grupo-btn");
+const grupoDesativadoEl = $<HTMLElement>("grupo-desativado");
 
 let accounts: Account[] = [];
 const statuses = new Map<string, StatusEvent>();
@@ -280,28 +297,6 @@ const MOD = isMac ? "⌘" : "Ctrl";
 for (const el of document.querySelectorAll<HTMLElement>("kbd.mod")) el.textContent = MOD;
 gridBtn.title = `Voltar para a grade (${MOD}+0)`;
 reloadAllBtn.title = `Recarregar todas (${MOD}+Shift+R)`;
-
-const ATALHOS: [string[], string][] = [
-  [[MOD, "1…9"], "expande a conta da aba"],
-  [[MOD, "0"], "volta para a grade"],
-  [["F5"], `recarrega a conta (ou ${MOD}+R)`],
-  [[MOD, "⇧", "R"], "recarrega todas"],
-  [["F11"], "tela cheia"],
-];
-$<HTMLUListElement>("atalhos-lista").replaceChildren(
-  ...ATALHOS.map(([teclas, texto]) => {
-    const li = document.createElement("li");
-    for (const t of teclas) {
-      const k = document.createElement("kbd");
-      k.textContent = t;
-      li.append(k);
-    }
-    const s = document.createElement("span");
-    s.textContent = texto;
-    li.append(s);
-    return li;
-  }),
-);
 
 // ------------------------------------------------------------ utilidades
 
@@ -727,18 +722,23 @@ function render() {
   const n = accounts.length;
   const daAba = contasDaAba();
   const nAba = daAba.length;
-  const variasAbas = listaAbas().length > 1;
   contasQtd.textContent = nAba ? String(nAba) : "nenhuma";
   emptyEl.hidden = n > 0;
   abaVaziaEl.hidden = n === 0 || nAba > 0;
   cardsEl.hidden = nAba === 0;
-  atalhosArraste.hidden = nAba < 2 && !(variasAbas && nAba > 0);
-  atalhosArraste.textContent =
-    nAba < 2
-      ? "Arraste um cartão até uma aba lá em cima para mover a conta."
-      : variasAbas
-        ? "Arraste um cartão para mudar a ordem, ou até uma aba lá em cima para mover a conta."
-        : "Arraste um cartão para mudar a ordem.";
+  const abaAtual = listaAbas().find((a) => a.id === abaAtiva())!;
+  const desativado = !!abaAtual.desativada;
+  grupoDesativadoEl.hidden = !desativado || nAba === 0 || daAba.some((a) => !a.paused);
+  grupoBtn.hidden = nAba === 0 && !desativado;
+  grupoBtn.classList.toggle("desligado", desativado);
+  // Só troca o ícone quando muda: refazer a cada status pode engolir um clique.
+  if (grupoBtn.dataset.desativado !== String(desativado)) {
+    grupoBtn.dataset.desativado = String(desativado);
+    grupoBtn.replaceChildren(icon(desativado ? "power-off" : "power", 14));
+  }
+  grupoBtn.title = desativado
+    ? `Ativar o grupo “${abaAtual.nome}” (abre as contas que ele fechou)`
+    : `Desativar o grupo “${abaAtual.nome}”: fecha as contas desta aba (não gastam memória nem CPU) até ativar de novo`;
   gridBtn.hidden = focused === null;
   layoutWrap.hidden = focused !== null || nAba < 2;
   muteAllBtn.hidden = reloadAllBtn.hidden = n < 2;
@@ -800,7 +800,8 @@ function renderAbas() {
 
 function renderAba(aba: Aba, ativa: boolean, abas: Aba[]) {
   const el = document.createElement("div");
-  el.className = "aba" + (ativa ? " ativa" : "") + (dropAba === aba.id ? " alvo" : "");
+  el.className =
+    "aba" + (ativa ? " ativa" : "") + (dropAba === aba.id ? " alvo" : "") + (aba.desativada ? " desativada" : "");
   el.dataset.aba = aba.id;
   const contas = contasDaAba(aba.id);
 
@@ -832,7 +833,8 @@ function renderAba(aba: Aba, ativa: boolean, abas: Aba[]) {
     return el;
   }
 
-  const pior = piorStatus(contas);
+  const pior = aba.desativada ? null : piorStatus(contas);
+  if (aba.desativada) el.append(icon("power-off", 12));
   if (pior) {
     const dot = document.createElement("span");
     dot.className = "dot " + pior;
@@ -850,8 +852,9 @@ function renderAba(aba: Aba, ativa: boolean, abas: Aba[]) {
   }
   el.title =
     `${aba.nome}: ${contas.length === 0 ? "nenhuma conta" : contas.length === 1 ? "1 conta" : `${contas.length} contas`}` +
+    (aba.desativada ? " · grupo desativado" : "") +
     (pior === "bad" ? "\nUma conta precisa de você" : pior === "warn" ? "\nUma conta está com problema" : "") +
-    "\nDois cliques para renomear";
+    "\nDois cliques para renomear, botão direito para mais opções";
 
   el.addEventListener("click", () => {
     if (ativa) return;
@@ -865,6 +868,10 @@ function renderAba(aba: Aba, ativa: boolean, abas: Aba[]) {
     renomeando = aba.id;
     removendoAba = null;
     render();
+  });
+  el.addEventListener("contextmenu", (e) => {
+    e.preventDefault();
+    menuDaAba(aba, e);
   });
 
   if (abas.length > 1) {
@@ -897,6 +904,75 @@ function renderAba(aba: Aba, ativa: boolean, abas: Aba[]) {
   }
   return el;
 }
+
+/** Desativar um grupo fecha as contas abertas dele; ativar reabre só essas. */
+async function ativarAba(aba: Aba, ativa: boolean) {
+  aba.desativada = !ativa;
+  render();
+  await call("ativar_aba", { id: aba.id, ativa });
+  await loadSettings();
+  refresh();
+}
+
+/** Menu nativo (por cima das contas, coisa que o HTML não consegue). */
+let menuAberto: Menu | null = null;
+async function abrirMenu(items: NonNullable<MenuOptions["items"]>, x: number, y: number) {
+  const antigo = menuAberto;
+  menuAberto = null;
+  antigo?.close().catch(() => {});
+  try {
+    const menu = await Menu.new({ items });
+    menuAberto = menu;
+    await menu.popup(new LogicalPosition(x, y));
+  } catch (e) {
+    console.error("menu", e);
+  }
+}
+
+function menuDaAba(aba: Aba, e: MouseEvent) {
+  const abas = listaAbas();
+  const contas = contasDaAba(aba.id);
+  const destino = abas.find((a) => a.id !== aba.id);
+  abrirMenu(
+    [
+      {
+        id: "renomear",
+        text: "Renomear",
+        action: () => {
+          renomeando = aba.id;
+          removendoAba = null;
+          render();
+        },
+      },
+      {
+        id: "grupo",
+        text: aba.desativada ? "Ativar o grupo" : "Desativar o grupo (fecha as contas dele)",
+        action: () => ativarAba(aba, !!aba.desativada),
+      },
+      { item: "Separator" },
+      {
+        id: "remover",
+        text: "Remover a aba" + (contas.length && destino ? ` (as contas vão para “${destino.nome}”)` : ""),
+        enabled: abas.length > 1,
+        action: () => {
+          removendoAba = null;
+          call("remover_aba", { id: aba.id });
+        },
+      },
+    ],
+    e.clientX,
+    e.clientY,
+  );
+}
+
+grupoBtn.addEventListener("click", () => {
+  const aba = listaAbas().find((a) => a.id === abaAtiva())!;
+  ativarAba(aba, !!aba.desativada);
+});
+$<HTMLButtonElement>("grupo-ativar").addEventListener("click", () => {
+  const aba = listaAbas().find((a) => a.id === abaAtiva())!;
+  ativarAba(aba, true);
+});
 
 async function criarAba() {
   const nomes = new Set(listaAbas().map((a) => a.nome.toLowerCase()));
@@ -1017,7 +1093,9 @@ function renderCard(acc: Account, i: number) {
   // Linha 2: o status por extenso.
   const l2 = document.createElement("div");
   l2.className = "l2";
-  if (acc.paused && acc.offline_pausada) {
+  if (acc.paused && acc.grupo_pausada) {
+    l2.textContent = "Fechada · grupo desativado";
+  } else if (acc.paused && acc.offline_pausada) {
     l2.textContent = "Offline · abre sozinha quando a live começar";
   } else if (acc.paused) {
     l2.textContent = acc.pause_at ? `Pausada · dorme das ${acc.pause_at.replace("-", " às ")}` : STATUS_LABEL.paused;
@@ -1451,12 +1529,81 @@ for (const [lado, direcao] of Object.entries(BORDAS)) {
 
 // ------------------------------------------------------------ + Conta
 
+type Tipo = "jogo" | "twitch" | "kick";
+let tipo: Tipo = "jogo";
+const SITES = { twitch: "twitch.tv/", kick: "kick.com/" } as const;
+
+/** Twitch/Kick pelo endereço (com ou sem https://, www., m.). */
+function tipoDaUrl(url: string): Tipo {
+  const host = /^(?:[a-z]+:\/\/)?([^/?#]+)/i.exec(url.trim())?.[1]?.toLowerCase() ?? "";
+  const h = host.replace(/^(www|m)\./, "");
+  return h === "twitch.tv" ? "twitch" : h === "kick.com" ? "kick" : "jogo";
+}
+
+/** Aceita "canal", "@canal" ou o link colado inteiro. */
+function limparCanal(texto: string): string {
+  let t = texto.trim();
+  if (tipoDaUrl(t) !== "jogo") t = t.replace(/^(?:[a-z]+:\/\/)?[^/]+/i, "");
+  return t.replace(/^[/@]+/, "").split(/[/?#]/)[0];
+}
+
+function setTipo(t: Tipo) {
+  tipo = t;
+  for (const b of document.querySelectorAll<HTMLButtonElement>("#add-tipos button")) {
+    b.classList.toggle("ativo", b.dataset.tipo === t);
+    b.setAttribute("aria-pressed", String(b.dataset.tipo === t));
+  }
+  const live = t !== "jogo";
+  urlField.hidden = live;
+  canalField.hidden = !live;
+  urlInput.required = !live;
+  canalInput.required = live;
+  if (live) addPrefixo.textContent = SITES[t];
+  nameInput.placeholder = live ? "Nome (opcional, o padrão é o do canal)" : "Nome (ex.: Conta 2)";
+  addDica.querySelector("svg")?.replaceWith(icon(live ? "radio" : "user"));
+  addDicaTexto.textContent = live
+    ? `Só o nome do canal. O login na ${t === "twitch" ? "Twitch" : "Kick"} é um só para todas as lives dela, ` +
+      "o vídeo fica na menor qualidade e a página fecha sozinha enquanto o canal está offline (dá para mudar depois)."
+    : "Para usar várias contas do mesmo jogo, adicione a mesma URL mais de uma vez. Cada conta tem sua própria sessão.";
+}
+
+for (const b of document.querySelectorAll<HTMLButtonElement>("#add-tipos button")) {
+  b.addEventListener("click", () => {
+    setTipo(b.dataset.tipo as Tipo);
+    (tipo === "jogo" ? urlInput : canalInput).focus();
+  });
+}
+
+// Colou o link de uma live no campo do jogo: muda para o tipo certo.
+urlInput.addEventListener("input", () => {
+  const t = tipoDaUrl(urlInput.value);
+  if (t === "jogo" || !/[a-z]\.[a-z]+\/./i.test(urlInput.value)) return;
+  canalInput.value = limparCanal(urlInput.value);
+  urlInput.value = "";
+  setTipo(t);
+  canalInput.focus();
+});
+canalInput.addEventListener("input", () => {
+  canalInput.setCustomValidity("");
+  // Colou o link inteiro do canal: fica só o nome (e o site certo).
+  const t = tipoDaUrl(canalInput.value);
+  if (t === "jogo" || !/\.[a-z]+\/[^/?#]/i.test(canalInput.value)) return;
+  if (t !== tipo) setTipo(t);
+  canalInput.value = limparCanal(canalInput.value);
+});
+
 function abrirAdicionar() {
   nameInput.value = "";
-  // Na aba de um jogo, a URL provável é a das contas dela.
-  urlInput.value = (contasDaAba().at(-1) ?? accounts.at(-1))?.url ?? "";
+  canalInput.value = "";
+  canalInput.setCustomValidity("");
+  // Na aba de um jogo, a URL provável é a das contas dela (e numa aba de lives, outra live).
+  const ultima = contasDaAba().at(-1) ?? accounts.at(-1);
+  const site = ultima && ehLive(ultima) ? siteDe(ultima) : null;
+  const t: Tipo = site === "Twitch" ? "twitch" : site === "Kick" ? "kick" : "jogo";
+  urlInput.value = t === "jogo" ? (ultima?.url ?? "") : "";
+  setTipo(t);
   abrirPainel("add");
-  (urlInput.value ? nameInput : urlInput).focus();
+  (t !== "jogo" ? canalInput : urlInput.value ? nameInput : urlInput).focus();
 }
 addBtn.addEventListener("click", abrirAdicionar);
 $<HTMLButtonElement>("trilho-add").addEventListener("click", abrirAdicionar);
@@ -1465,7 +1612,20 @@ $<HTMLButtonElement>("add-cancel").addEventListener("click", fecharPainel);
 
 form.addEventListener("submit", async (e) => {
   e.preventDefault();
-  const acc = await call<Account>("add_account", { name: nameInput.value, url: urlInput.value });
+  let url = urlInput.value;
+  let name = nameInput.value;
+  if (tipo !== "jogo") {
+    const canal = limparCanal(canalInput.value);
+    canalInput.value = canal;
+    if (!/^[A-Za-z0-9_-]{1,40}$/.test(canal)) {
+      canalInput.setCustomValidity("Só o nome do canal: letras, números, _ e -");
+      canalInput.reportValidity();
+      return;
+    }
+    url = tipo === "twitch" ? `https://www.twitch.tv/${canal.toLowerCase()}` : `https://kick.com/${canal.toLowerCase()}`;
+    if (!name.trim()) name = canal;
+  }
+  const acc = await call<Account>("add_account", { name, url });
   if (!acc) return;
   painel = null;
   focused = null;
@@ -1488,6 +1648,40 @@ muteAllBtn.addEventListener("click", async () => {
 });
 
 reloadAllBtn.addEventListener("click", () => call("reload_all_accounts"));
+
+// Atalhos de teclado: um menu que abre em cima do botão (e ainda executa o atalho).
+const atalhosBtn = $<HTMLButtonElement>("atalhos-btn");
+// No Linux o GTK só mostra a tecla de menus presos à janela: lá ela vai no texto.
+const teclaNoTexto = /Linux/.test(navigator.userAgent) && !/Android/.test(navigator.userAgent);
+atalhosBtn.addEventListener("click", () => {
+  const atalho = (id: string, text: string, teclas: string, enabled = true) => ({
+    id,
+    text: teclaNoTexto ? `${text}\t${teclas}` : text,
+    accelerator: teclaNoTexto ? undefined : teclas.replace("Ctrl+", "CmdOrCtrl+"),
+    enabled,
+    action: () => call("shortcut", { action: id }),
+  });
+  const contas = contasDaAba().slice(0, 9);
+  const r = atalhosBtn.getBoundingClientRect();
+  abrirMenu(
+    [
+      ...(contas.length
+        ? contas.map((a, i) =>
+            atalho(`conta-${i + 1}`, `Expandir “${a.name}”` + (a.paused ? " (pausada)" : ""), `Ctrl+${i + 1}`, !a.paused),
+          )
+        : [{ id: "sem-contas", text: "Ctrl+1 … Ctrl+9: expandir uma conta da aba", enabled: false }]),
+      { item: "Separator" as const },
+      atalho("grade", "Voltar para a grade", "Ctrl+0", focused !== null),
+      atalho("recarregar", "Recarregar a conta expandida", "F5", focused !== null),
+      atalho("recarregar-todas", "Recarregar todas", "Ctrl+Shift+R", accounts.length > 0),
+      atalho("tela-cheia", "Tela cheia", "F11"),
+      { item: "Separator" as const },
+      { id: "dica-arraste", text: "Arraste um cartão para mudar a ordem ou levar a outra aba", enabled: false },
+    ],
+    r.left,
+    r.top,
+  );
+});
 
 // Atalhos com o foco na interface (com o foco no jogo, quem cuida é o atalhos.js).
 function shortcutFor(e: KeyboardEvent): string | null {

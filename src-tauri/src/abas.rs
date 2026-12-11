@@ -14,6 +14,9 @@ use crate::{relayout, transferir::novo_id, Account, AppState, Settings};
 pub struct Aba {
     pub id: String,
     pub nome: String,
+    /// Grupo desativado: as contas dele ficam fechadas (ver `ativar_aba`).
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub desativada: bool,
 }
 
 /// A aba que existe antes de o usuário criar outras.
@@ -24,7 +27,7 @@ const NOME_MAX: usize = 30;
 /// As abas de verdade (nunca vazia).
 pub fn lista(settings: &Settings) -> Vec<Aba> {
     if settings.abas.is_empty() {
-        vec![Aba { id: PADRAO_ID.into(), nome: PADRAO_NOME.into() }]
+        vec![Aba { id: PADRAO_ID.into(), nome: PADRAO_NOME.into(), desativada: false }]
     } else {
         settings.abas.clone()
     }
@@ -45,6 +48,13 @@ pub fn ativa(settings: &Settings) -> String {
     da_conta(&settings.aba, &abas).to_string()
 }
 
+/// A conta está num grupo desativado?
+pub fn desativada(acc: &Account, settings: &Settings) -> bool {
+    let abas = lista(settings);
+    let id = da_conta(&acc.aba, &abas);
+    abas.iter().any(|a| a.id == id && a.desativada)
+}
+
 /// A conta aparece na aba aberta?
 pub fn na_ativa(acc: &Account, settings: &Settings) -> bool {
     da_conta(&acc.aba, &lista(settings)) == ativa(settings)
@@ -56,7 +66,7 @@ pub(crate) fn por_nome(abas: &mut Vec<Aba>, nome: &str) -> String {
     if let Some(a) = abas.iter().find(|a| a.nome.to_lowercase() == nome.to_lowercase()) {
         return a.id.clone();
     }
-    let aba = Aba { id: novo_id(), nome };
+    let aba = Aba { id: novo_id(), nome, desativada: false };
     abas.push(aba.clone());
     aba.id
 }
@@ -131,7 +141,7 @@ pub fn mostrar_conta(app: &AppHandle, id: &str) {
 pub fn criar_aba(app: AppHandle, nome: String) -> Result<Aba, String> {
     let nome = limpar_nome(&nome)?;
     let state = app.state::<AppState>();
-    let aba = Aba { id: novo_id(), nome };
+    let aba = Aba { id: novo_id(), nome, desativada: false };
     {
         let mut settings = state.settings.lock().unwrap();
         settings.abas = lista(&settings);
@@ -219,12 +229,48 @@ pub fn mover_para_aba(app: AppHandle, conta: String, aba: String) -> Result<(), 
     Ok(())
 }
 
+/// Desativa um grupo (fecha as contas abertas dele, que não gastam mais nada) ou
+/// ativa de novo (abre só as que ele fechou). async: abrir cria as páginas, o
+/// que não pode rodar na thread principal.
+#[tauri::command]
+pub async fn ativar_aba(app: AppHandle, id: String, ativa: bool) -> Result<(), String> {
+    let state = app.state::<AppState>();
+    let contas: Vec<String> = {
+        let mut settings = state.settings.lock().unwrap();
+        let mut abas = lista(&settings);
+        let aba = abas.iter_mut().find(|a| a.id == id).ok_or("aba não encontrada")?;
+        if aba.desativada == !ativa {
+            return Ok(());
+        }
+        aba.desativada = !ativa;
+        settings.abas = abas.clone();
+        state.save_settings(&settings)?;
+        let accounts = state.accounts.lock().unwrap();
+        accounts
+            .iter()
+            .filter(|a| da_conta(&a.aba, &abas) == id && if ativa { a.grupo_pausada } else { !a.paused })
+            .map(|a| a.id.clone())
+            .collect()
+    };
+    let _ = app.emit_to("toolbar", "abas-changed", ());
+    for conta in contas {
+        if ativa {
+            crate::marcar_grupo(&app, &conta, false);
+            crate::pausar(&app, &conta, false, false)?;
+        } else {
+            crate::pausar(&app, &conta, true, false)?;
+            crate::marcar_grupo(&app, &conta, true);
+        }
+    }
+    Ok(())
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
 
     fn aba(id: &str, nome: &str) -> Aba {
-        Aba { id: id.into(), nome: nome.into() }
+        Aba { id: id.into(), nome: nome.into(), desativada: false }
     }
 
     fn conta(id: &str, aba: &str) -> Account {
@@ -242,9 +288,9 @@ mod tests {
             auto_paused: false,
             economia: 0,
             aba: aba.into(),
-
             offline_fechar: false,
             offline_pausada: false,
+            grupo_pausada: false,
         }
     }
 
@@ -282,6 +328,16 @@ mod tests {
         assert_eq!(remover(&mut abas, &mut contas, "w"), Ok("y".into()));
         assert!(remover(&mut abas, &mut contas, "y").is_err()); // a última fica
         assert!(remover(&mut vec![aba("x", "a"), aba("y", "b")], &mut [], "nao").is_err());
+    }
+
+    #[test]
+    fn grupo_desativado() {
+        let mut abas = vec![aba("x", "Poke"), aba("y", "Lives")];
+        abas[1].desativada = true;
+        let s = Settings { abas, ..Settings::default() };
+        assert!(desativada(&conta("a", "y"), &s));
+        assert!(!desativada(&conta("b", "x"), &s));
+        assert!(!desativada(&conta("c", ""), &s)); // sem aba = primeira, que está ativa
     }
 
     #[test]
