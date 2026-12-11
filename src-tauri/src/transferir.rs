@@ -50,6 +50,9 @@ struct Conta {
     /// Nome da aba (vazio quando só existe uma).
     #[serde(default, skip_serializing_if = "String::is_empty")]
     aba: String,
+    /// Live: fechar a página com o canal offline (sem o campo: o padrão de live nova).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    offline_fechar: Option<bool>,
 }
 
 fn um() -> f64 {
@@ -79,6 +82,7 @@ fn exportar(contas: &[Account], abas: &[Aba]) -> String {
                 pause_at: a.pause_at.clone(),
                 economia: a.economia,
                 aba: nome_da_aba(a),
+                offline_fechar: crate::lives::canal(&a.url).map(|_| a.offline_fechar),
             })
             .collect(),
     };
@@ -113,6 +117,7 @@ fn importar(
             puladas += 1;
             continue;
         }
+        let live = crate::lives::canal(&url).is_some();
         novas.push(Account {
             id: novo_id(),
             name,
@@ -127,6 +132,8 @@ fn importar(
             auto_paused: false,
             economia: if crate::ECONOMIA_FPS.contains(&c.economia) { c.economia } else { 0 },
             aba: if c.aba.trim().is_empty() { destino.to_string() } else { abas::por_nome(abas, &c.aba) },
+            offline_fechar: live && c.offline_fechar.unwrap_or(true),
+            offline_pausada: false,
         });
     }
     Ok((novas, puladas))
@@ -256,6 +263,9 @@ mod tests {
             auto_paused: true,
             economia: 10,
             aba: String::new(),
+
+            offline_fechar: false,
+            offline_pausada: false,
         }
     }
 
@@ -321,6 +331,23 @@ mod tests {
         let (novas, _) = importar(&texto, &[], &mut abas, "x").unwrap();
         assert_eq!(novas[0].aba, "x");
         assert_eq!(abas.len(), 3);
+    }
+
+    #[test]
+    fn live_leva_a_opcao_de_offline() {
+        let mut manter = conta("Gaules", "https://www.twitch.tv/gaules");
+        manter.offline_fechar = false;
+        manter.offline_pausada = true;
+        let jogo = conta("Jogo", "https://pokeidle.io/");
+        let texto = exportar(&[manter, jogo], &[]);
+        let (novas, _) = importar(&texto, &[], &mut vec![], "").unwrap();
+        assert!(!novas[0].offline_fechar);
+        assert!(!novas[0].offline_pausada); // estado do momento não viaja
+        assert!(!novas[1].offline_fechar);
+        // Arquivo sem o campo (versão anterior): live nova fecha quando offline.
+        let texto = r#"{"idle_deck":1,"contas":[{"name":"x","url":"https://kick.com/xqc"}]}"#;
+        let (novas, _) = importar(texto, &[], &mut vec![], "").unwrap();
+        assert!(novas[0].offline_fechar);
     }
 
     #[test]

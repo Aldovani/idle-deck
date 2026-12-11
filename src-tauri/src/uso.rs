@@ -190,11 +190,29 @@ impl Amostrador {
     }
 }
 
+/// As lives de um site dividem a pasta de sessão (`site-twitch`), então o uso
+/// vem pela sessão. Se só uma conta aberta usa essa sessão, o uso é dela.
+fn atribuir_sessoes(app: &AppHandle, usos: &mut [Uso]) {
+    use tauri::Manager;
+    let state = app.state::<crate::AppState>();
+    let accounts = state.accounts.lock().unwrap();
+    for u in usos.iter_mut() {
+        if accounts.iter().any(|a| a.id == u.id) {
+            continue;
+        }
+        let mut donas = accounts.iter().filter(|a| !a.paused && crate::lives::sessao(a) == u.id);
+        if let (Some(dona), None) = (donas.next(), donas.next()) {
+            u.id = dona.id.clone();
+        }
+    }
+}
+
 pub fn start(app: AppHandle, sessions: PathBuf) {
     thread::spawn(move || {
         let mut a = Amostrador::new(sessions);
         loop {
-            let usos = a.amostrar();
+            let mut usos = a.amostrar();
+            atribuir_sessoes(&app, &mut usos);
             crate::memoria::verificar(&app, &usos);
             let _ = app.emit("account-usage", usos);
             thread::sleep(EVERY);

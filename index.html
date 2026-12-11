@@ -107,6 +107,13 @@
             <span class="rotulo">Nome</span>
             <input id="edit-name" placeholder="Nome" maxlength="40" required />
           </label>
+          <div class="campo" id="edit-offline-field" hidden>
+            <span class="rotulo" data-ajuda="O app confere a cada 2 minutos se o canal está ao vivo. Fechada, a página não gasta memória nem CPU. Abrir na mão um canal offline vale até a próxima live acabar.">Quando o canal estiver offline</span>
+            <select id="edit-offline">
+              <option value="fechar">fechar a página e abrir quando a live começar</option>
+              <option value="manter">manter a página aberta</option>
+            </select>
+          </div>
           <div class="campo" id="edit-aba-field" hidden>
             <span class="rotulo" data-ajuda="Em que aba a conta aparece. As contas das outras abas continuam rodando.">Aba</span>
             <select id="edit-aba"></select>
@@ -145,7 +152,7 @@
               <option value="1">economizar muito (1 quadro/s)</option>
             </select>
           </div>
-          <div class="campo">
+          <div class="campo" id="edit-retake-field">
             <span class="rotulo" data-ajuda="Quando a conta é aberta em outro aparelho, ela fica parada aqui. Voltar sozinha derruba o outro aparelho.">Se for aberta em outro lugar</span>
             <div class="linha">
               <select id="edit-retake">
@@ -342,6 +349,10 @@
           <p class="dica-azul">
             <i data-icon="user"></i>
             <span>Para usar várias contas do mesmo jogo, adicione a mesma URL mais de uma vez. Cada conta tem sua própria sessão.</span>
+          </p>
+          <p class="dica-azul">
+            <i data-icon="radio"></i>
+            <span>Lives da Twitch e da Kick: cole o link do canal (ex.: <code>twitch.tv/canal</code>). O login é um só para todas as lives do mesmo site, o vídeo fica na menor qualidade e a página pode fechar sozinha enquanto o canal está offline.</span>
           </p>
         </div>
         <footer>

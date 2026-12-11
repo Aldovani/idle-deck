@@ -242,6 +242,9 @@ mod tests {
             auto_paused: false,
             economia: 0,
             aba: aba.into(),
+
+            offline_fechar: false,
+            offline_pausada: false,
         }
     }
 
