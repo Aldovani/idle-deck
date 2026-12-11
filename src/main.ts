@@ -1,6 +1,7 @@
 import "@fontsource-variable/inter";
 import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
+import { getCurrentWindow } from "@tauri-apps/api/window";
 import {
   createElement,
   ArrowUp,
@@ -13,6 +14,7 @@ import {
   Columns2,
   Columns3,
   Columns4,
+  Copy,
   Cpu,
   Download,
   GripVertical,
@@ -23,13 +25,18 @@ import {
   Minus,
   Moon,
   PanelLeft,
+  PanelLeftClose,
+  PanelLeftOpen,
   Pause,
   Play,
   Plus,
+  RefreshCw,
   RotateCw,
   Rows3,
   Settings as SettingsIcon,
   Smartphone,
+  Square,
+  Upload,
   User,
   Volume2,
   VolumeX,
@@ -52,8 +59,21 @@ type Account = {
   pause_at: string;
   /** Fora de vista, no máximo tantos quadros/s (0 = rodar normal). */
   economia: number;
+  /** Id da aba ("" ou aba que não existe mais = primeira aba). */
+  aba: string;
 };
-type Settings = { notifications: boolean; layout: string; celular: string; resumo_hora: string };
+type Aba = { id: string; nome: string };
+type Settings = {
+  notifications: boolean;
+  layout: string;
+  celular: string;
+  resumo_hora: string;
+  /** Vazia: só existe a aba "Contas". */
+  abas: Aba[];
+  /** Aba aberta. */
+  aba: string;
+  lateral_recolhida: boolean;
+};
 
 /** Níveis de zoom oferecidos pelos botões − e +. */
 const ZOOM_STEPS = [0.25, 0.33, 0.5, 0.67, 0.75, 0.8, 0.9, 1, 1.1, 1.25, 1.5, 1.75, 2];
@@ -108,6 +128,7 @@ const ICONS = {
   "columns-2": Columns2,
   "columns-3": Columns3,
   "columns-4": Columns4,
+  copy: Copy,
   cpu: Cpu,
   download: Download,
   "grip-vertical": GripVertical,
@@ -118,13 +139,18 @@ const ICONS = {
   minus: Minus,
   moon: Moon,
   "panel-left": PanelLeft,
+  "panel-left-close": PanelLeftClose,
+  "panel-left-open": PanelLeftOpen,
   pause: Pause,
   play: Play,
   plus: Plus,
+  "refresh-cw": RefreshCw,
   "rotate-cw": RotateCw,
   "rows-3": Rows3,
   settings: SettingsIcon,
   smartphone: Smartphone,
+  square: Square,
+  upload: Upload,
   user: User,
   "volume-2": Volume2,
   "volume-x": VolumeX,
@@ -163,6 +189,14 @@ const cardsEl = $<HTMLDivElement>("chips");
 const lateralEl = $<HTMLElement>("lateral");
 const painelEl = $<HTMLElement>("painel");
 const barraEl = $<HTMLElement>("barra");
+const topoEl = $<HTMLElement>("topo");
+const abasEl = $<HTMLDivElement>("abas");
+const trilhoEl = $<HTMLDivElement>("trilho");
+const lateralBtn = $<HTMLButtonElement>("lateral-btn");
+const abaVaziaEl = $<HTMLElement>("aba-vazia");
+const editAba = $<HTMLSelectElement>("edit-aba");
+const editAbaField = $<HTMLDivElement>("edit-aba-field");
+const configForm = $<HTMLFormElement>("config-form");
 const contasQtd = $<HTMLSpanElement>("contas-qtd");
 const form = $<HTMLFormElement>("add-form");
 const nameInput = $<HTMLInputElement>("add-name");
@@ -212,9 +246,18 @@ const usage = new Map<string, Usage>();
 let focused: string | null = null;
 let confirmingRemove: string | null = null;
 let errorTimer: number | undefined;
-let settings: Settings = { notifications: true, layout: "auto", celular: "", resumo_hora: "" };
+let settings: Settings = {
+  notifications: true,
+  layout: "auto",
+  celular: "",
+  resumo_hora: "",
+  abas: [],
+  aba: "",
+  lateral_recolhida: false,
+};
+type Painel = "edit" | "avisos" | "config" | "add";
 /** Painel aberto à direita (um por vez). */
-let painel: "edit" | "avisos" | "add" | null = null;
+let painel: Painel | null = null;
 /** Conta sendo editada no painel. */
 let editing: Account | null = null;
 
@@ -227,7 +270,7 @@ gridBtn.title = `Voltar para a grade (${MOD}+0)`;
 reloadAllBtn.title = `Recarregar todas (${MOD}+Shift+R)`;
 
 const ATALHOS: [string[], string][] = [
-  [[MOD, "1…9"], "expande a conta"],
+  [[MOD, "1…9"], "expande a conta da aba"],
   [[MOD, "0"], "volta para a grade"],
   [["F5"], `recarrega a conta (ou ${MOD}+R)`],
   [[MOD, "⇧", "R"], "recarrega todas"],
@@ -323,12 +366,13 @@ function retakeLabel(retake: string) {
 // ------------------------------------------------------------ espaço das contas
 
 /**
- * Conta ao Rust quanto da janela a interface ocupa (barra lateral, painel aberto
- * e barra de baixo); as contas ficam no que sobra.
+ * Conta ao Rust quanto da janela a interface ocupa (barra de cima, barra
+ * lateral, painel aberto e barra de baixo); as contas ficam no que sobra.
  */
 let chromeAtual = "";
 function syncChrome() {
   const chrome = {
+    top: topoEl.offsetHeight,
     left: lateralEl.offsetWidth,
     right: painelEl.hidden ? 0 : painelEl.offsetWidth,
     bottom: barraEl.offsetHeight,
@@ -344,7 +388,7 @@ window.addEventListener("resize", syncChrome);
 
 // ------------------------------------------------------------ painel à direita
 
-function abrirPainel(p: "edit" | "avisos" | "add") {
+function abrirPainel(p: Painel) {
   if (p !== "edit") editing = null;
   painel = p;
   render();
@@ -358,7 +402,7 @@ function fecharPainel() {
 
 for (const b of painelEl.querySelectorAll<HTMLButtonElement>(".fechar")) b.addEventListener("click", fecharPainel);
 window.addEventListener("keydown", (e) => {
-  if (e.key === "Escape" && painel) fecharPainel();
+  if (e.key === "Escape" && painel && !renomeando) fecharPainel();
 });
 
 // ------------------------------------------------------------ editar conta
@@ -500,6 +544,17 @@ function openEditor(acc: Account) {
   editPauseDe.value = de && ate ? de : "23:00";
   editPauseAte.value = ate ?? "07:00";
   editPauseTimes.hidden = !ate;
+  const abas = listaAbas();
+  editAbaField.hidden = abas.length < 2;
+  editAba.replaceChildren(
+    ...abas.map((a) => {
+      const o = document.createElement("option");
+      o.value = a.id;
+      o.textContent = a.nome;
+      return o;
+    }),
+  );
+  editAba.value = abaDe(acc.aba);
   editQuedas.replaceChildren();
   editDispTexto.textContent = "";
   editDispFaixa.replaceChildren();
@@ -517,6 +572,8 @@ function openEditor(acc: Account) {
 let drag: { id: string; startY: number; card: HTMLElement; moved: boolean; pointerId: number } | null = null;
 /** O clique que vem logo depois de soltar não deve expandir a conta. */
 let suppressClick = false;
+/** Aba embaixo do cartão sendo arrastado (soltar move a conta para ela). */
+let dropAba: string | null = null;
 
 function startDrag(e: PointerEvent, card: HTMLElement, id: string) {
   if (e.button !== 0 || (e.target as HTMLElement).closest("button")) return;
@@ -524,7 +581,9 @@ function startDrag(e: PointerEvent, card: HTMLElement, id: string) {
   e.preventDefault(); // não começa seleção de texto (o clique continua funcionando)
 }
 
-cardsEl.addEventListener("pointermove", (e) => {
+// Na janela: o cartão muda de lugar no DOM (perde a captura do ponteiro) e
+// pode ser levado até as abas, fora da lista.
+window.addEventListener("pointermove", (e) => {
   if (!drag || e.pointerId !== drag.pointerId) return;
   if (!(e.buttons & 1)) {
     drag = null; // o botão foi solto sem a gente ver
@@ -538,6 +597,15 @@ cardsEl.addEventListener("pointermove", (e) => {
     // em vez do nome, e clicar no nome deixaria de expandir a conta.
     drag.card.setPointerCapture(e.pointerId);
   }
+  // Solto em cima de outra aba: a conta vai para ela.
+  const alvo = (document.elementFromPoint(e.clientX, e.clientY) as HTMLElement | null)?.closest<HTMLElement>(".aba");
+  const novoAlvo = alvo && alvo.dataset.aba !== abaAtiva() ? alvo.dataset.aba! : null;
+  if (novoAlvo !== dropAba) {
+    dropAba = novoAlvo;
+    for (const el of abasEl.querySelectorAll<HTMLElement>(".aba")) el.classList.toggle("alvo", el.dataset.aba === dropAba);
+    drag.card.classList.toggle("saindo", dropAba !== null);
+  }
+  if (dropAba) return;
   const dragged = drag.card;
   const others = [...cardsEl.querySelectorAll<HTMLElement>(".cartao")].filter((c) => c !== dragged);
   const before = others.find((c) => {
@@ -556,10 +624,28 @@ function endDrag(e: PointerEvent) {
   window.getSelection()?.removeAllRanges();
   suppressClick = true;
   setTimeout(() => (suppressClick = false), 0);
-  const ids = [...cardsEl.querySelectorAll<HTMLElement>(".cartao")].map((c) => c.dataset.id!);
+  const destino = dropAba;
+  dropAba = null;
+  if (destino) {
+    // O Rust avisa (abas-changed) e a lista é relida.
+    const acc = accounts.find((a) => a.id === d.id);
+    if (acc) acc.aba = destino;
+    call("mover_para_aba", { conta: d.id, aba: destino }).then((r) => {
+      if (r === undefined) refresh();
+    });
+    render();
+    return;
+  }
+  // Os cartões são só os da aba aberta: eles trocam de lugar entre si, e as
+  // contas das outras abas ficam onde estavam na lista.
+  const idsAba = [...cardsEl.querySelectorAll<HTMLElement>(".cartao")].map((c) => c.dataset.id!);
+  const byId = new Map(accounts.map((a) => [a.id, a]));
+  const naAba = new Set(idsAba);
+  let k = 0;
+  const nova = accounts.map((a) => (naAba.has(a.id) ? byId.get(idsAba[k++])! : a));
+  const ids = nova.map((a) => a.id);
   if (ids.join() !== accounts.map((a) => a.id).join()) {
-    const byId = new Map(accounts.map((a) => [a.id, a]));
-    accounts = ids.map((id) => byId.get(id)!);
+    accounts = nova;
     call("reorder_accounts", { ids }).then((r) => {
       if (r === undefined) refresh(); // falhou: volta para a ordem salva
     });
@@ -582,23 +668,229 @@ function render() {
   editForm.hidden = painel !== "edit";
   avisosForm.hidden = painel !== "avisos";
   form.hidden = painel !== "add";
+  configForm.hidden = painel !== "config";
   if (editing) editTitle.textContent = `Editar “${editing.name}”`;
 
+  const recolhida = settings.lateral_recolhida;
+  document.body.classList.toggle("recolhida", recolhida);
+  lateralBtn.replaceChildren(icon(recolhida ? "panel-left-open" : "panel-left-close", 16));
+  lateralBtn.title = recolhida ? "Mostrar a barra lateral" : "Recolher a barra lateral";
+
   const n = accounts.length;
-  contasQtd.textContent = n ? String(n) : "nenhuma";
+  const daAba = contasDaAba();
+  const nAba = daAba.length;
+  const variasAbas = listaAbas().length > 1;
+  contasQtd.textContent = nAba ? String(nAba) : "nenhuma";
   emptyEl.hidden = n > 0;
-  cardsEl.hidden = n === 0;
-  atalhosArraste.hidden = n < 2;
+  abaVaziaEl.hidden = n === 0 || nAba > 0;
+  cardsEl.hidden = nAba === 0;
+  atalhosArraste.hidden = nAba < 2 && !(variasAbas && nAba > 0);
+  atalhosArraste.textContent =
+    nAba < 2
+      ? "Arraste um cartão até uma aba lá em cima para mover a conta."
+      : variasAbas
+        ? "Arraste um cartão para mudar a ordem, ou até uma aba lá em cima para mover a conta."
+        : "Arraste um cartão para mudar a ordem.";
   gridBtn.hidden = focused === null;
-  layoutWrap.hidden = focused !== null || n < 2;
+  layoutWrap.hidden = focused !== null || nAba < 2;
   muteAllBtn.hidden = reloadAllBtn.hidden = n < 2;
   const allMuted = accounts.every((a) => a.muted);
   muteAllBtn.replaceChildren(icon(allMuted ? "volume-2" : "volume-x", 16));
-  muteAllBtn.title = allMuted ? "Ativar o som de todas" : "Silenciar todas";
+  muteAllBtn.title = allMuted ? "Ativar o som de todas (em todas as abas)" : "Silenciar todas (em todas as abas)";
 
-  cardsEl.replaceChildren(...accounts.map(renderCard));
+  cardsEl.replaceChildren(...daAba.map(renderCard));
+  renderTrilho(daAba);
+  renderAbas();
   renderUsage();
   syncChrome();
+}
+
+// ------------------------------------------------------------ abas
+
+const ABA_PADRAO: Aba = { id: "contas", nome: "Contas" };
+/** As abas de verdade (nunca vazia; igual ao `abas::lista` do Rust). */
+const listaAbas = (): Aba[] => (settings.abas?.length ? settings.abas : [ABA_PADRAO]);
+/** Aba de uma conta (a primeira, se a dela não existe mais). */
+function abaDe(id: string | undefined): string {
+  const abas = listaAbas();
+  return (abas.find((a) => a.id === id) ?? abas[0]).id;
+}
+const abaAtiva = () => abaDe(settings.aba);
+const contasDaAba = (aba = abaAtiva()) => accounts.filter((a) => abaDe(a.aba) === aba);
+
+/** Aba sendo renomeada (campo de texto no lugar do nome). */
+let renomeando: string | null = null;
+/** Aba esperando o segundo clique no ✕. */
+let removendoAba: string | null = null;
+
+/** O pior status entre as contas da aba (para a bolinha na aba). */
+function piorStatus(contas: Account[]): "bad" | "warn" | null {
+  let pior: "warn" | null = null;
+  for (const c of contas) {
+    const st = statuses.get(c.id)?.status;
+    if (c.paused || !st) continue;
+    const tom = STATUS_TONE[st];
+    if (tom === "bad") return "bad";
+    if (tom === "warn") pior = "warn";
+  }
+  return pior;
+}
+
+function renderAbas() {
+  // Não refaz enquanto o nome está sendo digitado (status chegam o tempo todo).
+  if (renomeando && abasEl.querySelector("input")) return;
+  const abas = listaAbas();
+  const ativa = abaAtiva();
+  const nova = button(icon("plus", 15), "Nova aba (por exemplo, uma para cada jogo)", criarAba, "nova-aba icone");
+  abasEl.replaceChildren(...abas.map((a) => renderAba(a, a.id === ativa, abas)), nova);
+  const input = abasEl.querySelector("input");
+  if (input) {
+    input.focus();
+    input.select();
+  }
+}
+
+function renderAba(aba: Aba, ativa: boolean, abas: Aba[]) {
+  const el = document.createElement("div");
+  el.className = "aba" + (ativa ? " ativa" : "") + (dropAba === aba.id ? " alvo" : "");
+  el.dataset.aba = aba.id;
+  const contas = contasDaAba(aba.id);
+
+  if (renomeando === aba.id) {
+    const input = document.createElement("input");
+    input.value = aba.nome;
+    input.maxLength = 30;
+    input.spellcheck = false;
+    let feito = false;
+    const terminar = (salvar: boolean) => {
+      if (feito) return;
+      feito = true;
+      renomeando = null;
+      const nome = input.value.trim();
+      if (salvar && nome && nome !== aba.nome) {
+        aba.nome = nome;
+        call("renomear_aba", { id: aba.id, nome });
+      }
+      render();
+    };
+    input.addEventListener("keydown", (e) => {
+      e.stopPropagation();
+      if (e.key === "Enter") terminar(true);
+      if (e.key === "Escape") terminar(false);
+    });
+    input.addEventListener("blur", () => terminar(true));
+    el.classList.add("renomeando");
+    el.append(input);
+    return el;
+  }
+
+  const pior = piorStatus(contas);
+  if (pior) {
+    const dot = document.createElement("span");
+    dot.className = "dot " + pior;
+    el.append(dot);
+  }
+  const nome = document.createElement("span");
+  nome.className = "nome";
+  nome.textContent = aba.nome;
+  el.append(nome);
+  if (contas.length) {
+    const qtd = document.createElement("span");
+    qtd.className = "qtd";
+    qtd.textContent = String(contas.length);
+    el.append(qtd);
+  }
+  el.title =
+    `${aba.nome}: ${contas.length === 0 ? "nenhuma conta" : contas.length === 1 ? "1 conta" : `${contas.length} contas`}` +
+    (pior === "bad" ? "\nUma conta precisa de você" : pior === "warn" ? "\nUma conta está com problema" : "") +
+    "\nDois cliques para renomear";
+
+  el.addEventListener("click", () => {
+    if (ativa) return;
+    settings.aba = aba.id;
+    removendoAba = null;
+    render();
+    call("set_aba", { id: aba.id });
+  });
+  el.addEventListener("dblclick", (e) => {
+    if ((e.target as HTMLElement).closest("button")) return;
+    renomeando = aba.id;
+    removendoAba = null;
+    render();
+  });
+
+  if (abas.length > 1) {
+    const removendo = removendoAba === aba.id;
+    const destino = abas.find((a) => a.id !== aba.id)!;
+    const fechar = button(
+      removendo ? "Remover?" : icon("x", 13),
+      removendo
+        ? `Clique de novo para remover a aba` + (contas.length ? ` (as contas vão para “${destino.nome}”)` : "")
+        : "Remover a aba" + (contas.length ? ` (as contas vão para “${destino.nome}”, nada é apagado)` : ""),
+      (e?: Event) => {
+        e?.stopPropagation();
+        if (!removendo) {
+          removendoAba = aba.id;
+          render();
+          setTimeout(() => {
+            if (removendoAba === aba.id) {
+              removendoAba = null;
+              render();
+            }
+          }, 3000);
+          return;
+        }
+        removendoAba = null;
+        call("remover_aba", { id: aba.id });
+      },
+      "fechar" + (removendo ? " confirmar" : ""),
+    );
+    el.append(fechar);
+  }
+  return el;
+}
+
+async function criarAba() {
+  const nomes = new Set(listaAbas().map((a) => a.nome.toLowerCase()));
+  let i = listaAbas().length + 1;
+  while (nomes.has(`aba ${i}`)) i++;
+  const aba = await call<Aba>("criar_aba", { nome: `Aba ${i}` });
+  if (!aba) return;
+  await loadSettings();
+  renomeando = aba.id;
+  render();
+}
+
+// ------------------------------------------------------------ barra lateral recolhida
+
+lateralBtn.addEventListener("click", () => {
+  settings.lateral_recolhida = !settings.lateral_recolhida;
+  render();
+  call("set_lateral", { recolhida: settings.lateral_recolhida });
+});
+
+function renderTrilho(contas: Account[]) {
+  trilhoEl.replaceChildren(
+    ...contas.map((acc, i) => {
+      const st = statuses.get(acc.id);
+      const b = document.createElement("button");
+      b.type = "button";
+      b.className = "conta" + (focused === acc.id ? " selecionado" : "") + (acc.paused ? " paused" : "");
+      const n = document.createElement("span");
+      n.textContent = i < 9 ? String(i + 1) : "·";
+      const dot = document.createElement("span");
+      dot.className = "dot " + (acc.paused ? "paused" : (st?.status ?? ""));
+      b.append(n, dot);
+      const estado = acc.paused ? "Pausada" : st ? STATUS_LABEL[st.status] : "Iniciando";
+      b.title =
+        `${acc.name}: ${estado}` +
+        (acc.paused ? "\n(mostre a barra lateral para acordar)" : `\nClique para expandir` + (i < 9 ? ` (${MOD}+${i + 1})` : ""));
+      b.addEventListener("click", () => {
+        if (!acc.paused) setFocus(focused === acc.id ? null : acc.id);
+      });
+      return b;
+    }),
+  );
 }
 
 function renderCard(acc: Account, i: number) {
@@ -903,6 +1195,7 @@ async function loadSettings() {
   renderNotifyBtn();
   layoutSel.value = settings.layout;
   renderLayoutIcon();
+  render();
 }
 
 /** O ícone do botão de arrumação acompanha a opção escolhida. */
@@ -932,14 +1225,173 @@ async function refresh() {
   render();
 }
 
+// ------------------------------------------------------------ configurações (⚙)
+
+const configAvisos = $<HTMLSpanElement>("config-avisos");
+const configAutostart = $<HTMLInputElement>("config-autostart");
+const configAtualizar = $<HTMLButtonElement>("config-atualizar");
+const configResultado = $<HTMLSpanElement>("config-atualizar-resultado");
+
+function abrirConfig() {
+  if (painel === "config") {
+    fecharPainel();
+    return;
+  }
+  configAvisos.textContent =
+    (settings.notifications ? "Notificações ligadas neste computador" : "Notificações desligadas neste computador") +
+    (settings.celular ? " e no celular" : "") +
+    (settings.celular && settings.resumo_hora ? `, com resumo diário às ${settings.resumo_hora}` : "") +
+    ".";
+  configResultado.hidden = true;
+  call<boolean>("abrir_com_sistema", { ligar: null }).then((v) => {
+    if (v !== undefined) configAutostart.checked = v;
+  });
+  abrirPainel("config");
+}
+$<HTMLButtonElement>("config-btn").addEventListener("click", abrirConfig);
+$<HTMLButtonElement>("trilho-config").addEventListener("click", abrirConfig);
+$<HTMLButtonElement>("config-fechar").addEventListener("click", fecharPainel);
+$<HTMLButtonElement>("config-avisos-btn").addEventListener("click", () => notifyBtn.click());
+$<HTMLButtonElement>("config-exportar").addEventListener("click", () => call("exportar_contas"));
+$<HTMLButtonElement>("config-importar").addEventListener("click", () => call("importar_contas"));
+configForm.addEventListener("submit", (e) => e.preventDefault());
+
+configAutostart.addEventListener("change", async () => {
+  const ligar = configAutostart.checked;
+  configAutostart.disabled = true;
+  const v = await call<boolean>("abrir_com_sistema", { ligar });
+  configAutostart.checked = v ?? !ligar;
+  configAutostart.disabled = false;
+});
+
+call<string>("versao").then((v) => {
+  if (v) $<HTMLSpanElement>("config-versao").textContent = `Versão ${v}`;
+});
+
+configAtualizar.addEventListener("click", async () => {
+  configAtualizar.disabled = true;
+  configResultado.className = "resultado";
+  configResultado.textContent = "Procurando…";
+  configResultado.hidden = false;
+  try {
+    const nova = await invoke<string | null>("procurar_atualizacao");
+    configResultado.textContent = nova
+      ? `✓ A versão ${nova} está disponível: clique em ⬆ ${nova} na barra de baixo para atualizar.`
+      : "✓ Você já está na versão mais nova.";
+    configResultado.classList.add("ok");
+  } catch (e) {
+    configResultado.textContent = `Não consegui procurar: ${e}`;
+    configResultado.classList.add("erro");
+  } finally {
+    configAtualizar.disabled = false;
+  }
+});
+
+// ------------------------------------------------------------ janela (barra de título própria)
+
+const janela = getCurrentWindow();
+type Botoes = { plataforma: "linux" | "windows" | "macos"; esquerda: string[]; direita: string[] };
+const controlesEsq = $<HTMLDivElement>("controles-esq");
+const controlesDir = $<HTMLDivElement>("controles-dir");
+let maximizada = false;
+
+async function acaoJanela(f: () => Promise<void>) {
+  try {
+    await f();
+  } catch (e) {
+    showError(String(e));
+  }
+}
+
+function botaoJanela(tipo: string): HTMLButtonElement | null {
+  if (tipo === "minimize") return button(icon("minus", 16), "Minimizar", () => acaoJanela(() => janela.minimize()), "janela minimize");
+  if (tipo === "maximize") return button("", "", () => acaoJanela(() => janela.toggleMaximize()), "janela maximize");
+  if (tipo === "close")
+    return button(icon("x", 16), "Fechar (as contas continuam rodando na bandeja)", () => acaoJanela(() => janela.close()), "janela close");
+  return null;
+}
+
+function renderMaximizar() {
+  for (const b of document.querySelectorAll<HTMLButtonElement>("button.janela.maximize")) {
+    b.replaceChildren(icon(maximizada ? "copy" : "square", maximizada ? 14 : 13));
+    b.title = maximizada ? "Restaurar" : "Maximizar";
+  }
+}
+
+async function estadoJanela() {
+  try {
+    const [max, cheia] = await Promise.all([janela.isMaximized(), janela.isFullscreen()]);
+    maximizada = max;
+    document.body.classList.toggle("maximizada", max);
+    document.body.classList.toggle("tela-cheia", cheia);
+    renderMaximizar();
+  } catch {
+    // sem permissão ou janela sumindo: fica como está
+  }
+}
+
+call<Botoes>("janela_botoes").then((b) => {
+  if (!b) return;
+  document.body.classList.add("so-" + b.plataforma);
+  const montar = (lista: string[]) => lista.map(botaoJanela).filter((x): x is HTMLButtonElement => x !== null);
+  controlesEsq.replaceChildren(...montar(b.esquerda));
+  controlesDir.replaceChildren(...montar(b.direita));
+  renderMaximizar();
+  syncChrome();
+});
+janela.onResized(estadoJanela);
+estadoJanela();
+
+// Arrastar a barra de cima move a janela; dois cliques maximizam. Só começa a
+// arrastar depois de mexer o mouse, senão o duplo clique se perde no Linux.
+let arrasteJanela: { x: number; y: number } | null = null;
+const naoArrasta = (t: EventTarget | null) => !!(t as HTMLElement).closest("button, input, select, .aba");
+topoEl.addEventListener("mousedown", (e) => {
+  arrasteJanela = e.button === 0 && !naoArrasta(e.target) ? { x: e.clientX, y: e.clientY } : null;
+});
+topoEl.addEventListener("mousemove", (e) => {
+  if (!arrasteJanela || !(e.buttons & 1)) return;
+  if (Math.abs(e.clientX - arrasteJanela.x) + Math.abs(e.clientY - arrasteJanela.y) < 3) return;
+  arrasteJanela = null;
+  acaoJanela(() => janela.startDragging());
+});
+window.addEventListener("mouseup", () => (arrasteJanela = null));
+topoEl.addEventListener("dblclick", (e) => {
+  if (naoArrasta(e.target) || document.body.classList.contains("so-macos")) return;
+  acaoJanela(() => janela.toggleMaximize());
+});
+
+// Bordas para redimensionar (sem a moldura do sistema, quem faz é a interface).
+const BORDAS = {
+  n: "North",
+  s: "South",
+  e: "East",
+  w: "West",
+  ne: "NorthEast",
+  nw: "NorthWest",
+  se: "SouthEast",
+  sw: "SouthWest",
+} as const;
+for (const [lado, direcao] of Object.entries(BORDAS)) {
+  const el = document.createElement("div");
+  el.className = "borda " + lado;
+  el.addEventListener("mousedown", (e) => {
+    if (e.button === 0) acaoJanela(() => janela.startResizeDragging(direcao));
+  });
+  document.body.append(el);
+}
+
 // ------------------------------------------------------------ + Conta
 
-addBtn.addEventListener("click", () => {
+function abrirAdicionar() {
   nameInput.value = "";
-  urlInput.value = accounts.at(-1)?.url ?? "";
+  // Na aba de um jogo, a URL provável é a das contas dela.
+  urlInput.value = (contasDaAba().at(-1) ?? accounts.at(-1))?.url ?? "";
   abrirPainel("add");
   (urlInput.value ? nameInput : urlInput).focus();
-});
+}
+addBtn.addEventListener("click", abrirAdicionar);
+$<HTMLButtonElement>("trilho-add").addEventListener("click", abrirAdicionar);
 
 $<HTMLButtonElement>("add-cancel").addEventListener("click", fecharPainel);
 
@@ -1081,6 +1533,9 @@ editForm.addEventListener("submit", async (e) => {
     },
   });
   if (!updated) return;
+  if (!editAbaField.hidden && editAba.value !== abaDe(editing.aba)) {
+    await call("mover_para_aba", { conta: editing.id, aba: editAba.value });
+  }
   editing = null;
   painel = null;
   await refresh();
@@ -1116,6 +1571,11 @@ sairBtn.addEventListener("click", async () => {
 
 // A pausa programada pausou ou acordou uma conta.
 listen("accounts-changed", () => refresh());
+// Aba criada, renomeada, removida, trocada ou conta movida de aba.
+listen("abas-changed", async () => {
+  await loadSettings();
+  refresh();
+});
 
 listen<StatusEvent>("account-status", ({ payload }) => {
   statuses.set(payload.id, payload);

@@ -4,6 +4,10 @@ Navegador multi-conta para jogos idle, para Linux, Windows e macOS (Tauri 2).
 
 - **Uma sessão por conta**: cada conta tem seus próprios cookies, localStorage e IndexedDB, então dá para logar em contas diferentes do mesmo jogo.
 - **Lado a lado**: todas as contas numa janela só. A arrumação é escolhida na barra de baixo: automática, lado a lado, 1 a 4 colunas, ou **destaque** (a primeira conta grande e as outras empilhadas ao lado). Cada conta tem um cartão na barra lateral, com status, uso de memória/CPU e os botões dela; **arraste os cartões** para mudar a ordem. Clique no nome de uma conta para expandi-la (as outras continuam rodando).
+- **Abas**: separe as contas em abas no alto da janela (por exemplo, uma por jogo). O **+** cria uma aba, dois cliques renomeiam e o ✕ remove (com confirmação; as contas vão para outra aba, nada é apagado). Para mudar uma conta de aba, arraste o cartão até a aba ou escolha no ⚙ da conta. Só as contas da aba aberta aparecem, mas as das outras abas continuam rodando (e economizam CPU se tiverem "Fora de vista" ligado). Uma bolinha amarela ou vermelha na aba avisa que alguma conta dela está com problema. Ctrl+1…9 expandem as contas da aba aberta.
+- **Barra lateral recolhível**: o botão no canto de cima recolhe a barra lateral num trilho fino, só com o número e o status de cada conta (clique para expandir).
+- **Barra de título própria**: a barra de cima faz o papel da barra de título (arrastar move a janela, dois cliques maximizam), com os botões de minimizar, maximizar e fechar do lado e na ordem que o sistema usa. No macOS ficam os botões coloridos do sistema.
+- **Configurações (⚙ no alto)**: avisos, abrir com o sistema, exportar/importar contas e procurar atualização, num painel só (as mesmas opções continuam no menu da bandeja).
 - **Roda minimizado**: um script injetado faz a página sempre se declarar visível e com foco, e mantém o `requestAnimationFrame` rodando.
 - **Sair da conta**: no ⚙ da conta, "Sair da conta…" (com confirmação) apaga o login, os cookies e os dados salvos do site só daquela conta e abre o jogo de novo, para entrar com outro usuário sem remover e recriar a conta. Atenção: jogos que salvam o progresso só no navegador perdem esse progresso.
 - **Pausar contas**: o botão ⏸ fecha a página da conta e libera a memória e a CPU que ela usava; o login continua salvo. O ▶ abre de novo. Contas pausadas continuam pausadas ao reabrir o app.
@@ -14,26 +18,26 @@ Navegador multi-conta para jogos idle, para Linux, Windows e macOS (Tauri 2).
 - **Zoom por conta**: botões − / + em cada conta (25% a 200%), salvo junto com a conta. Útil para caber jogos de tamanho fixo na grade.
 - **Histórico de quedas**: cada conta guarda quando caiu, por quê e quanto tempo ficou fora (últimas 100). A lista aparece no ⚙ da conta, e a dica do nome mostra quantas quedas houve nas últimas 24 h.
 - **Disponibilidade**: o ⚙ da conta mostra quanto ela ficou no ar (ex.: `99,3% nas últimas 24 h · 98% em 7 dias`) e uma faixa com as últimas 24 horas, uma célula por hora: verde sem quedas, amarelo com pouco tempo fora, vermelho com muito, cinza com a conta fechada. Só conta o tempo com a conta aberta. A dica do nome também mostra a porcentagem.
-- **Exportar e importar contas**: no menu da bandeja (e na tela inicial, sem contas), para levar a lista para outro PC. Vão nome, URL e as opções de cada conta. O login não vai junto: no outro PC é preciso entrar de novo. Importar o mesmo arquivo de novo não duplica contas.
+- **Exportar e importar contas**: nas configurações (⚙ no alto), no menu da bandeja e na tela inicial sem contas, para levar a lista para outro PC. Vão nome, URL, as opções e a aba de cada conta (abas que não existem no outro PC são criadas). O login não vai junto: no outro PC é preciso entrar de novo. Importar o mesmo arquivo de novo não duplica contas.
 - **Notificações**: aviso do sistema quando uma conta fica mais de 2 minutos fora do ar, quando volta, e quando cai 3 vezes em 10 minutos. Clicar no aviso abre a janela com aquela conta expandida. O sino 🔔 na barra de baixo abre as opções de avisos.
 - **Avisos no celular**: no 🔔, cole um link do **ntfy**, **Discord** (webhook do canal), **Telegram** (bot) ou Slack, e os mesmos avisos chegam no celular, mesmo com as notificações do computador desligadas. O botão **Testar** manda uma mensagem na hora; o painel explica como pegar cada link.
 - **Resumo diário no celular**: no 🔔, escolha um horário e todo dia chega uma mensagem com como cada conta passou as últimas 24 h (ex.: `🟡 Conta 2: 99,3% no ar, 3 quedas (a maior: 7 min, sem conexão)`) e como está agora. Manda uma vez por dia; se o app estava fechado no horário, manda ao abrir. "Mandar um agora" mostra como fica.
 - **Recarga programada**: cada conta pode recarregar sozinha a cada 1–24 horas (botão ⚙ da conta), para o jogo não ficar lento depois de muitas horas aberto. O ⚙ abre um painel à direita com as opções da conta (nome, recargas, retomada, pausa programada).
 - **Bandeja do sistema**: fechar a janela deixa o app rodando na bandeja (as contas continuam ativas). O menu lista cada conta com o status (🟢 no ar, 🟡 tentando voltar sozinha, 🔴 precisa de você, ⏸ pausada), e clicar numa conta abre a janela com ela expandida. Também tem: mostrar, recarregar todas as contas, abrir com o sistema, exportar/importar, sair. A dica do ícone resume quantas contas estão no ar (onde o sistema mostra dicas na bandeja).
-- **Abrir com o sistema**: opção no menu da bandeja. Ao iniciar com o sistema, o app vai direto para a bandeja.
+- **Abrir com o sistema**: opção nas configurações (⚙ no alto) e no menu da bandeja. Ao iniciar com o sistema, o app vai direto para a bandeja.
 - **Uma instância só**: abrir o app de novo só mostra a janela que já está rodando.
 - **Botões para todas as contas** na barra de baixo: silenciar/ativar o som de todas e recarregar todas, ao lado do total de memória e CPU.
 - **Atalhos de teclado** (funcionam com o foco na interface ou dentro do jogo; no macOS, Cmd no lugar de Ctrl):
 
   | Atalho | Ação |
   |---|---|
-  | Ctrl+1 … Ctrl+9 | expande a conta 1 … 9 (de novo: volta para a grade) |
+  | Ctrl+1 … Ctrl+9 | expande a conta 1 … 9 da aba aberta (de novo: volta para a grade) |
   | Ctrl+0 | volta para a grade |
   | F5 ou Ctrl+R | recarrega a conta (a que tem o foco, ou a expandida) |
   | Ctrl+Shift+R | recarrega todas |
   | F11 | tela cheia |
 
-- **Atualização automática**: o app procura versão nova ao abrir e a cada 6 h. Quando acha, avisa e mostra o botão **⬆** na barra de baixo; só instala quando você clica (o app reinicia). Também dá para procurar pelo menu da bandeja. No Linux, instalar o `.deb` pede a senha de administrador.
+- **Atualização automática**: o app procura versão nova ao abrir e a cada 6 h. Quando acha, avisa e mostra o botão **⬆** na barra de baixo; só instala quando você clica (o app reinicia). Também dá para procurar nas configurações (⚙ no alto) ou pelo menu da bandeja. No Linux, instalar o `.deb` pede a senha de administrador.
 - **Backup da lista de contas**: cópias automáticas do `accounts.json` (uma por hora quando algo muda, e sempre antes de remover uma conta; ficam as 20 últimas). Se o arquivo sumir ou corromper, o app restaura sozinho a cópia mais recente e avisa.
 - **Links externos no navegador padrão**: links que abririam uma nova janela para outro site (wiki, Discord, YouTube) abrem no navegador do sistema. Links do próprio jogo e páginas de login (Google, Discord, Steam, OAuth em geral) continuam dentro do app, para o login cair na conta certa.
 - **Volta sozinho**:
@@ -142,9 +146,11 @@ Remover uma conta pelo app apaga também a sessão dela.
 | `src-tauri/src/backup.rs` | Backup e restauração automática do `accounts.json` (com testes) |
 | `src-tauri/src/transferir.rs` | Exportar e importar a lista de contas (com testes) |
 | `src-tauri/src/tray.rs` | Ícone na bandeja, menu e abrir com o sistema |
+| `src-tauri/src/abas.rs` | Abas: criar, renomear, remover, trocar e mover conta de aba (com testes) |
+| `src-tauri/src/janela.rs` | Botões da barra de título própria, no lado e na ordem do sistema (com testes) |
 | `src-tauri/src/links.rs` | Decide se uma nova janela abre no app ou no navegador padrão (com testes) |
 | `src-tauri/src/keepalive.js` | Injetado em cada página para o jogo não pausar em segundo plano (e a economia fora de vista) |
-| `src/main.ts`, `index.html` | Interface: barra lateral com os cartões das contas, painel à direita (editar, avisos, + Conta) e barra de baixo |
+| `src/main.ts`, `index.html` | Interface: barra de cima (abas e botões da janela), barra lateral com os cartões das contas (ou o trilho, recolhida), painel à direita (editar, avisos, configurações, + Conta) e barra de baixo |
 
 ## Limitações conhecidas
 

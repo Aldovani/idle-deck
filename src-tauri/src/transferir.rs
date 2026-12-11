@@ -4,6 +4,8 @@
 //! fica nos dados do navegador interno e não é portável. Ao importar, cada conta
 //! vira uma conta nova (é preciso entrar de novo). Contas que já existem (mesmo
 //! nome e URL) são puladas, então importar o mesmo arquivo duas vezes não duplica.
+//! A aba vai pelo nome: ao importar, abas que não existem são criadas, e contas
+//! sem aba (arquivo de quem só tinha uma) vão para a aba aberta.
 
 use std::{
     fs,
@@ -16,7 +18,7 @@ use serde::{Deserialize, Serialize};
 use tauri::{AppHandle, Emitter, Manager};
 use tauri_plugin_dialog::DialogExt;
 
-use crate::{memoria, monitor, normalize_url, pausa, retomar, schedule, Account, AppState};
+use crate::{abas, abas::Aba, memoria, monitor, normalize_url, pausa, retomar, schedule, Account, AppState};
 
 const VERSAO: u32 = 1;
 
@@ -45,13 +47,23 @@ struct Conta {
     pause_at: String,
     #[serde(default)]
     economia: u32,
+    /// Nome da aba (vazio quando só existe uma).
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    aba: String,
 }
 
 fn um() -> f64 {
     1.0
 }
 
-fn exportar(contas: &[Account]) -> String {
+fn exportar(contas: &[Account], abas: &[Aba]) -> String {
+    let nome_da_aba = |a: &Account| {
+        if abas.len() < 2 {
+            return String::new();
+        }
+        let id = abas::da_conta(&a.aba, abas);
+        abas.iter().find(|x| x.id == id).map(|x| x.nome.clone()).unwrap_or_default()
+    };
     let arquivo = Arquivo {
         idle_deck: VERSAO,
         contas: contas
@@ -66,6 +78,7 @@ fn exportar(contas: &[Account]) -> String {
                 reload_mem_mb: a.reload_mem_mb,
                 pause_at: a.pause_at.clone(),
                 economia: a.economia,
+                aba: nome_da_aba(a),
             })
             .collect(),
     };
@@ -81,7 +94,13 @@ pub(crate) fn novo_id() -> String {
 
 /// Contas do arquivo que ainda não existem, e quantas foram puladas por já existir.
 /// Opções inválidas (arquivo editado à mão, versão nova) voltam ao padrão.
-fn importar(texto: &str, existentes: &[Account]) -> Result<(Vec<Account>, usize), String> {
+/// Abas do arquivo que não existem entram em `abas`; contas sem aba vão para `destino`.
+fn importar(
+    texto: &str,
+    existentes: &[Account],
+    abas: &mut Vec<Aba>,
+    destino: &str,
+) -> Result<(Vec<Account>, usize), String> {
     let arquivo: Arquivo =
         serde_json::from_str(texto).map_err(|_| "o arquivo não é uma lista de contas do Idle Deck".to_string())?;
     let mut novas: Vec<Account> = Vec::new();
@@ -107,6 +126,7 @@ fn importar(texto: &str, existentes: &[Account]) -> Result<(Vec<Account>, usize)
             pause_at: pausa::parse(&c.pause_at).map(pausa::texto).unwrap_or_default(),
             auto_paused: false,
             economia: if crate::ECONOMIA_FPS.contains(&c.economia) { c.economia } else { 0 },
+            aba: if c.aba.trim().is_empty() { destino.to_string() } else { abas::por_nome(abas, &c.aba) },
         });
     }
     Ok((novas, puladas))
@@ -129,8 +149,10 @@ pub fn exportar_dialogo(app: &AppHandle) {
         .add_filter("Lista de contas", &["json"])
         .save_file(move |caminho| {
             let Some(caminho) = caminho.and_then(|c| c.into_path().ok()) else { return };
-            let contas = handle.state::<AppState>().accounts.lock().unwrap().clone();
-            match fs::write(&caminho, exportar(&contas)) {
+            let state = handle.state::<AppState>();
+            let lista = abas::lista(&state.settings.lock().unwrap());
+            let contas = state.accounts.lock().unwrap().clone();
+            match fs::write(&caminho, exportar(&contas, &lista)) {
                 Ok(()) => monitor::notify(
                     &handle,
                     "Contas exportadas",
@@ -168,8 +190,27 @@ pub fn importar_dialogo(app: &AppHandle) {
 fn importar_arquivo(app: &AppHandle, caminho: PathBuf) -> Result<(), String> {
     let texto = fs::read_to_string(&caminho).map_err(|e| e.to_string())?;
     let state = app.state::<AppState>();
+    let (mut lista, destino) = {
+        let settings = state.settings.lock().unwrap();
+        (abas::lista(&settings), abas::ativa(&settings))
+    };
+    let antes = lista.len();
     let existentes = state.accounts.lock().unwrap().clone();
-    let (novas, puladas) = importar(&texto, &existentes)?;
+    let (novas, puladas) = importar(&texto, &existentes, &mut lista, &destino)?;
+    if lista.len() != antes {
+        let mut settings = state.settings.lock().unwrap();
+        // Outra aba pode ter sido criada enquanto o arquivo era lido: junta, não substitui.
+        let mut atuais = abas::lista(&settings);
+        for a in lista {
+            if !atuais.iter().any(|x| x.id == a.id) {
+                atuais.push(a);
+            }
+        }
+        settings.abas = atuais;
+        state.save_settings(&settings)?;
+        drop(settings);
+        let _ = app.emit_to("toolbar", "abas-changed", ());
+    }
     if !novas.is_empty() {
         // Grava a lista antes de criar as páginas: se o app fechar no meio, as contas ficam.
         {
@@ -214,13 +255,14 @@ mod tests {
             pause_at: "01:00-07:00".into(),
             auto_paused: true,
             economia: 10,
+            aba: String::new(),
         }
     }
 
     #[test]
     fn exporta_e_importa_as_opcoes() {
         let origem = vec![conta("Conta 1", "https://pokeidle.io/"), conta("Conta 2", "https://pokeidle.io/")];
-        let (novas, puladas) = importar(&exportar(&origem), &[]).unwrap();
+        let (novas, puladas) = importar(&exportar(&origem, &[]), &[], &mut vec![], "").unwrap();
         assert_eq!(puladas, 0);
         assert_eq!(novas.len(), 2);
         let n = &novas[0];
@@ -238,7 +280,7 @@ mod tests {
     fn nao_duplica_o_que_ja_existe() {
         let origem = vec![conta("Conta 1", "https://pokeidle.io/"), conta("Conta 2", "https://pokeidle.io/")];
         let ja = vec![conta("Conta 1", "https://pokeidle.io/")];
-        let (novas, puladas) = importar(&exportar(&origem), &ja).unwrap();
+        let (novas, puladas) = importar(&exportar(&origem, &[]), &ja, &mut vec![], "").unwrap();
         assert_eq!((novas.len(), puladas), (1, 1));
         assert_eq!(novas[0].name, "Conta 2");
     }
@@ -247,7 +289,7 @@ mod tests {
     fn opcoes_invalidas_voltam_ao_padrao() {
         let texto = r#"{"idle_deck":1,"contas":[{"name":"  X  ","url":"pokeidle.io","zoom":9,
             "reload_hours":5,"retake":"tarde","reload_mem_mb":7,"pause_at":"1-2","economia":7,"futuro":true}]}"#;
-        let (novas, _) = importar(texto, &[]).unwrap();
+        let (novas, _) = importar(texto, &[], &mut vec![], "").unwrap();
         let n = &novas[0];
         assert_eq!((n.name.as_str(), n.url.as_str()), ("X", "https://pokeidle.io/"));
         assert_eq!((n.zoom, n.reload_hours, n.reload_mem_mb), (crate::ZOOM_MAX, 0, 0));
@@ -256,9 +298,35 @@ mod tests {
     }
 
     #[test]
+    fn a_aba_vai_pelo_nome() {
+        let aba = |id: &str, nome: &str| Aba { id: id.into(), nome: nome.into() };
+        let mut c1 = conta("Conta 1", "https://pokeidle.io/");
+        c1.aba = "p".into();
+        let mut c2 = conta("Conta 2", "https://outro.io/");
+        c2.aba = "o".into();
+        let origem_abas = vec![aba("p", "Poke"), aba("o", "Outro")];
+        let texto = exportar(&[c1, c2], &origem_abas);
+
+        // No outro PC já existe "Poke" (com outro id); "Outro" é criada.
+        let mut abas = vec![aba("contas", "Contas"), aba("x", "Poke")];
+        let (novas, _) = importar(&texto, &[], &mut abas, "contas").unwrap();
+        assert_eq!(novas[0].aba, "x");
+        assert_eq!(abas.len(), 3);
+        assert_eq!(abas[2].nome, "Outro");
+        assert_eq!(novas[1].aba, abas[2].id);
+
+        // Quem só tinha uma aba não manda o nome: a conta vai para a aba aberta.
+        let texto = exportar(&[conta("Conta 3", "https://pokeidle.io/")], &[aba("contas", "Contas")]);
+        assert!(!texto.contains("\"aba\""));
+        let (novas, _) = importar(&texto, &[], &mut abas, "x").unwrap();
+        assert_eq!(novas[0].aba, "x");
+        assert_eq!(abas.len(), 3);
+    }
+
+    #[test]
     fn recusa_arquivo_que_nao_e_lista() {
-        assert!(importar("[1,2,3]", &[]).is_err());
-        assert!(importar("isso não é json", &[]).is_err());
-        assert!(importar(r#"{"idle_deck":1,"contas":[{"name":"x","url":""}]}"#, &[]).is_err());
+        assert!(importar("[1,2,3]", &[], &mut vec![], "").is_err());
+        assert!(importar("isso não é json", &[], &mut vec![], "").is_err());
+        assert!(importar(r#"{"idle_deck":1,"contas":[{"name":"x","url":""}]}"#, &[], &mut vec![], "").is_err());
     }
 }

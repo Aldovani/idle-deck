@@ -20,12 +20,14 @@ use tauri::{
     WindowEvent,
 };
 
+mod abas;
 mod atalhos;
 mod atualizacao;
 mod backup;
 mod celular;
 mod disponibilidade;
 mod historico;
+mod janela;
 mod jogo;
 mod layout;
 mod links;
@@ -59,21 +61,28 @@ use mac as platform;
 const GAP: f64 = 10.0;
 
 /// Espaço que a interface (webview `toolbar`, que ocupa a janela toda) usa em
-/// volta da área das contas: barra lateral, painel à direita e barra de baixo.
+/// volta da área das contas: barra de cima (abas), barra lateral, painel à
+/// direita e barra de baixo.
 #[derive(Debug, Clone, Copy, PartialEq, Deserialize)]
 pub(crate) struct Chrome {
+    top: f64,
     left: f64,
     right: f64,
     bottom: f64,
 }
 
-/// Antes de a interface avisar: barra lateral de 300 px e barra de baixo de 40 px.
-const CHROME_INICIAL: Chrome = Chrome { left: 300.0, right: 0.0, bottom: 40.0 };
+/// Antes de a interface avisar: barra de cima de 44 px, barra lateral de 300 px
+/// e barra de baixo de 40 px.
+const CHROME_INICIAL: Chrome = Chrome { top: 44.0, left: 300.0, right: 0.0, bottom: 40.0 };
 
 /// Retângulo das contas (x, y, largura, altura) numa janela `w` × `h`.
 fn area_das_contas(chrome: Chrome, w: f64, h: f64) -> (f64, f64, f64, f64) {
-    let x = chrome.left + GAP;
-    (x, GAP, (w - chrome.left - chrome.right - 2.0 * GAP).max(1.0), (h - chrome.bottom - 2.0 * GAP).max(1.0))
+    (
+        chrome.left + GAP,
+        chrome.top + GAP,
+        (w - chrome.left - chrome.right - 2.0 * GAP).max(1.0),
+        (h - chrome.top - chrome.bottom - 2.0 * GAP).max(1.0),
+    )
 }
 const KEEPALIVE_JS: &str = include_str!("keepalive.js");
 
@@ -108,6 +117,9 @@ pub struct Account {
     /// Fora de vista, no máximo tantos quadros por segundo (0 = desligada; ver `keepalive.js`).
     #[serde(default)]
     pub economia: u32,
+    /// Id da aba da conta ("" ou aba que não existe mais = primeira aba; ver `abas.rs`).
+    #[serde(default)]
+    pub aba: String,
 }
 
 /// Opções de economia (quadros por segundo fora de vista; 0 = desligada).
@@ -158,6 +170,15 @@ pub struct Settings {
     /// Dia (AAAA-MM-DD) do último resumo mandado, para não repetir.
     #[serde(default)]
     pub resumo_enviado: String,
+    /// Abas criadas pelo usuário (vazia: só a "Contas"; ver `abas.rs`).
+    #[serde(default)]
+    pub abas: Vec<abas::Aba>,
+    /// Aba aberta.
+    #[serde(default)]
+    pub aba: String,
+    /// Barra lateral recolhida (só o trilho com as contas).
+    #[serde(default)]
+    pub lateral_recolhida: bool,
 }
 
 fn default_layout() -> String {
@@ -177,6 +198,9 @@ impl Default for Settings {
             celular: String::new(),
             resumo_hora: String::new(),
             resumo_enviado: String::new(),
+            abas: Vec::new(),
+            aba: String::new(),
+            lateral_recolhida: false,
         }
     }
 }
@@ -438,7 +462,7 @@ fn spawn_account(app: &AppHandle, window: &Window, acc: &Account) -> Result<(), 
     let webview = window
         .add_child(
             builder,
-            LogicalPosition::new(CHROME_INICIAL.left + GAP, GAP),
+            LogicalPosition::new(CHROME_INICIAL.left + GAP, CHROME_INICIAL.top + GAP),
             LogicalSize::new(200.0, 200.0),
         )
         .map_err(|e| e.to_string())?;
@@ -495,9 +519,20 @@ fn relayout(app: &AppHandle) {
         }
     };
 
+    let (chosen, visiveis) = {
+        let settings = state.settings.lock().unwrap();
+        let accounts = state.accounts.lock().unwrap();
+        let chosen = layout::Layout::parse(&settings.layout).unwrap_or(layout::Layout::Auto);
+        // Na tela: só as contas da aba aberta. Pausadas não têm página.
+        let visiveis: Vec<bool> = accounts.iter().map(|a| !a.paused && abas::na_ativa(a, &settings)).collect();
+        (chosen, visiveis)
+    };
     let accounts = state.accounts.lock().unwrap().clone();
     let focused = state.focused.lock().unwrap().clone();
     let chrome = *state.chrome.lock().unwrap();
+    if visiveis.len() != accounts.len() {
+        return; // a lista mudou no meio; quem mudou chama de novo
+    }
 
     // A interface ocupa sempre a janela inteira; as contas ficam por cima dela.
     if let Some(toolbar) = app.get_webview("toolbar") {
@@ -506,7 +541,14 @@ fn relayout(app: &AppHandle) {
     }
     let (x0, y0, area_w, area_h) = area_das_contas(chrome, size.width, size.height);
 
-    let focused = focused.filter(|f| accounts.iter().any(|a| &a.id == f && !a.paused));
+    // Encolhida para 1px, mas mapeada: continua rodando normalmente (e o
+    // keepalive.js economiza, porque está fora de vista).
+    let encolher = |wv: &tauri::Webview| {
+        let _ = wv.set_position(LogicalPosition::new(size.width - 1.0, size.height - 1.0));
+        let _ = wv.set_size(LogicalSize::new(1.0, 1.0));
+    };
+
+    let focused = focused.filter(|f| accounts.iter().zip(&visiveis).any(|(a, v)| &a.id == f && *v));
     if let Some(focused) = focused {
         for acc in &accounts {
             let Some(wv) = app.get_webview(&webview_label(&acc.id)) else { continue };
@@ -514,22 +556,23 @@ fn relayout(app: &AppHandle) {
                 let _ = wv.set_position(LogicalPosition::new(x0, y0));
                 let _ = wv.set_size(LogicalSize::new(area_w, area_h));
             } else {
-                // Encolhida para 1px, mas mapeada: continua rodando normalmente.
-                let _ = wv.set_position(LogicalPosition::new(size.width - 1.0, size.height - 1.0));
-                let _ = wv.set_size(LogicalSize::new(1.0, 1.0));
+                encolher(&wv);
             }
         }
         return;
     }
 
-    let chosen = layout::Layout::parse(&state.settings.lock().unwrap().layout).unwrap_or(layout::Layout::Auto);
-    // Contas pausadas não têm página: ficam fora da grade.
-    let active: Vec<&Account> = accounts.iter().filter(|a| !a.paused).collect();
-    let cells = layout::cells(chosen, active.len(), area_w, area_h, GAP);
-    for (acc, cell) in active.into_iter().zip(cells) {
+    let na_tela = visiveis.iter().filter(|v| **v).count();
+    let mut cells = layout::cells(chosen, na_tela, area_w, area_h, GAP).into_iter();
+    for (acc, visivel) in accounts.iter().zip(&visiveis) {
         let Some(wv) = app.get_webview(&webview_label(&acc.id)) else { continue };
-        let _ = wv.set_position(LogicalPosition::new(x0 + cell.x, y0 + cell.y));
-        let _ = wv.set_size(LogicalSize::new(cell.w, cell.h));
+        match if *visivel { cells.next() } else { None } {
+            Some(cell) => {
+                let _ = wv.set_position(LogicalPosition::new(x0 + cell.x, y0 + cell.y));
+                let _ = wv.set_size(LogicalSize::new(cell.w, cell.h));
+            }
+            None => encolher(&wv),
+        }
     }
 }
 
@@ -595,6 +638,8 @@ async fn add_account(app: AppHandle, name: String, url: String) -> Result<Accoun
         pause_at: String::new(),
         auto_paused: false,
         economia: 0,
+        // Conta nova entra na aba aberta.
+        aba: abas::ativa(&state.settings.lock().unwrap()),
     };
 
     let window = app.get_window("main").ok_or("janela principal não encontrada")?;
@@ -887,15 +932,16 @@ fn disponibilidade_24h(app: AppHandle) -> HashMap<String, f64> {
     app.state::<disponibilidade::Disponibilidade>().todas_24h()
 }
 
-/// Espaço da interface em volta das contas: barra lateral (`left`), painel
-/// aberto à direita (`right`) e barra de baixo (`bottom`). A interface avisa
-/// quando abre ou fecha um painel e quando a janela muda de tamanho.
+/// Espaço da interface em volta das contas: barra de cima (`top`), barra
+/// lateral (`left`), painel aberto à direita (`right`) e barra de baixo
+/// (`bottom`). A interface avisa quando abre ou fecha um painel, recolhe a barra
+/// lateral ou a janela muda de tamanho.
 #[tauri::command]
-fn set_chrome(app: AppHandle, left: f64, right: f64, bottom: f64) -> Result<(), String> {
-    if ![left, right, bottom].iter().all(|v| v.is_finite() && *v >= 0.0) {
+fn set_chrome(app: AppHandle, top: f64, left: f64, right: f64, bottom: f64) -> Result<(), String> {
+    if ![top, left, right, bottom].iter().all(|v| v.is_finite() && *v >= 0.0) {
         return Err("margens inválidas".into());
     }
-    let novo = Chrome { left, right, bottom };
+    let novo = Chrome { top, left, right, bottom };
     {
         let state = app.state::<AppState>();
         let mut chrome = state.chrome.lock().unwrap();
@@ -911,6 +957,17 @@ fn set_chrome(app: AppHandle, left: f64, right: f64, bottom: f64) -> Result<(), 
 #[tauri::command]
 fn get_settings(state: State<'_, AppState>) -> Settings {
     state.settings.lock().unwrap().clone()
+}
+
+/// Lembra se a barra lateral está recolhida (só o trilho).
+#[tauri::command]
+fn set_lateral(state: State<'_, AppState>, recolhida: bool) -> Result<(), String> {
+    let mut settings = state.settings.lock().unwrap();
+    if settings.lateral_recolhida != recolhida {
+        settings.lateral_recolhida = recolhida;
+        state.save_settings(&settings)?;
+    }
+    Ok(())
 }
 
 /// Pausa (fecha a página e libera a memória) ou acorda (abre de novo) uma conta.
@@ -1111,7 +1168,17 @@ pub fn run() {
             testar_resumo,
             set_layout,
             set_paused,
-            reorder_accounts
+            reorder_accounts,
+            set_lateral,
+            janela::janela_botoes,
+            tray::abrir_com_sistema,
+            atualizacao::procurar_atualizacao,
+            atualizacao::versao,
+            abas::criar_aba,
+            abas::renomear_aba,
+            abas::remover_aba,
+            abas::set_aba,
+            abas::mover_para_aba
         ])
         .setup(|app| {
             let config_dir = app.path().app_config_dir()?;
@@ -1169,8 +1236,13 @@ pub fn run() {
                 .title("Idle Deck")
                 .inner_size(1400.0, 900.0)
                 // Barra lateral (300) + painel (344) + um pouco de espaço para as contas.
-                .min_inner_size(960.0, 600.0)
-                .build()?;
+                .min_inner_size(960.0, 600.0);
+            // A barra de título é a da interface (abas + botões da janela).
+            #[cfg(not(target_os = "macos"))]
+            let window = window.decorations(false);
+            #[cfg(target_os = "macos")]
+            let window = window.title_bar_style(tauri::TitleBarStyle::Overlay).hidden_title(true);
+            let window = window.build()?;
 
             let tamanho = window.inner_size()?.to_logical::<f64>(window.scale_factor()?);
             #[allow(unused_mut)]
@@ -1231,13 +1303,17 @@ mod tests {
 
     #[test]
     fn area_das_contas_desconta_a_interface() {
-        // Barra lateral de 300, barra de baixo de 40, 10 de espaço em volta.
-        assert_eq!(area_das_contas(CHROME_INICIAL, 1400.0, 900.0), (310.0, 10.0, 1080.0, 840.0));
+        // Barra de cima de 44, lateral de 300, barra de baixo de 40, 10 de espaço em volta.
+        assert_eq!(area_das_contas(CHROME_INICIAL, 1400.0, 900.0), (310.0, 54.0, 1080.0, 796.0));
         // Painel de 344 aberto à direita.
         let c = Chrome { right: 344.0, ..CHROME_INICIAL };
-        assert_eq!(area_das_contas(c, 1400.0, 900.0), (310.0, 10.0, 736.0, 840.0));
+        assert_eq!(area_das_contas(c, 1400.0, 900.0), (310.0, 54.0, 736.0, 796.0));
+        // Barra lateral recolhida no trilho de 56.
+        let c = Chrome { left: 56.0, ..CHROME_INICIAL };
+        assert_eq!(area_das_contas(c, 1400.0, 900.0), (66.0, 54.0, 1324.0, 796.0));
         // Janela pequena demais: nunca fica com tamanho zero ou negativo.
-        assert_eq!(area_das_contas(c, 500.0, 40.0).2, 1.0);
+        let (_, _, w, h) = area_das_contas(CHROME_INICIAL, 300.0, 60.0);
+        assert_eq!((w, h), (1.0, 1.0));
     }
 
     #[test]

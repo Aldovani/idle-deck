@@ -74,7 +74,18 @@ pub fn run(app: &AppHandle, atalho: Atalho, from: Option<&str>) {
     let focused = state.focused.lock().unwrap().clone();
     match atalho {
         Atalho::Conta(n) => {
-            let id = state.accounts.lock().unwrap().get(n - 1).filter(|a| !a.paused).map(|a| a.id.clone());
+            // A conta N da aba aberta.
+            let id = {
+                let settings = state.settings.lock().unwrap();
+                let accounts = state.accounts.lock().unwrap();
+                let id = accounts
+                    .iter()
+                    .filter(|a| crate::abas::na_ativa(a, &settings))
+                    .nth(n - 1)
+                    .filter(|a| !a.paused)
+                    .map(|a| a.id.clone());
+                id
+            };
             let Some(id) = id else { return }; // não existe conta N (ou está pausada)
             let toggle = focused.as_deref() == Some(id.as_str());
             set_focus(app, if toggle { None } else { Some(id) });

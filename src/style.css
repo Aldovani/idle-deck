@@ -23,6 +23,7 @@
   --bad-border: #4a2326;
 
   /* Medidas que o Rust também usa (via set_chrome). */
+  --topo: 44px;
   --lateral: 300px;
   --painel: 344px;
   --barra: 40px;
@@ -41,8 +42,9 @@ html, body {
 body {
   display: grid;
   grid-template-columns: var(--lateral) minmax(0, 1fr) auto;
-  grid-template-rows: minmax(0, 1fr) var(--barra);
+  grid-template-rows: var(--topo) minmax(0, 1fr) var(--barra);
   grid-template-areas:
+    "topo topo topo"
     "lateral area painel"
     "barra barra barra";
   background: var(--bg-base);
@@ -130,6 +132,126 @@ kbd {
 .secao span { display: inline-flex; align-items: center; gap: 7px; }
 #contas-qtd { text-transform: none; letter-spacing: 0; color: var(--text-tertiary); font-variant-numeric: tabular-nums; }
 
+/* ------------------------------------------------------------ barra de cima */
+
+/* Faz o papel da barra de título: arrastar move a janela (main.ts). */
+.topo {
+  grid-area: topo;
+  display: flex;
+  align-items: center;
+  min-width: 0;
+  background: var(--bg-window);
+  border-bottom: 1px solid var(--border-subtle);
+}
+.topo button.icone { width: 30px; height: 30px; padding: 0; color: var(--text-secondary); flex: none; }
+.topo button.icone:hover { color: var(--text-primary); }
+
+/* Em cima da barra lateral: recolher, nome do app e configurações. */
+.topo-lateral {
+  flex: none;
+  width: var(--lateral);
+  height: 100%;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 0 8px 0 9px;
+  border-right: 1px solid var(--border-subtle);
+}
+.marca { flex: 1; min-width: 0; display: flex; align-items: center; gap: 9px; font-size: 14px; font-weight: 600; padding-left: 2px; }
+.logo { width: 22px; height: 22px; flex: none; }
+.so-macos .topo { padding-left: 78px; } /* botões coloridos do macOS */
+.so-macos .topo-lateral { width: max(44px, calc(var(--lateral) - 78px)); }
+
+.abas {
+  flex: 1;
+  min-width: 0;
+  height: 100%;
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  padding: 0 8px;
+  overflow-x: auto;
+  scrollbar-width: none;
+}
+.abas::-webkit-scrollbar { display: none; }
+.aba {
+  flex: 0 1 auto;
+  min-width: 64px;
+  max-width: 200px;
+  height: 30px;
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  padding: 0 10px 0 12px;
+  border-radius: 7px;
+  border: 1px solid transparent;
+  color: var(--text-secondary);
+  font-weight: 500;
+  cursor: pointer;
+  white-space: nowrap;
+}
+.aba:hover { background: var(--bg-hover); color: var(--text-primary); }
+.aba.ativa { background: var(--bg-raised); border-color: var(--border-default); color: var(--text-primary); cursor: default; }
+.aba.alvo { background: var(--accent-soft); border-color: var(--accent); color: var(--text-primary); }
+.aba .nome { overflow: hidden; text-overflow: ellipsis; min-width: 0; }
+.aba .qtd { color: var(--text-tertiary); font-size: 11px; font-variant-numeric: tabular-nums; }
+.aba .dot { width: 6px; height: 6px; }
+.aba .fechar {
+  width: 20px;
+  height: 20px;
+  padding: 0;
+  margin-right: -4px;
+  border-radius: 5px;
+  color: var(--text-tertiary);
+  visibility: hidden;
+}
+.aba:hover .fechar, .aba.ativa .fechar, .aba .fechar.confirmar { visibility: visible; }
+.aba .fechar:hover { color: var(--text-primary); background: var(--border-default); }
+.aba .fechar.confirmar {
+  width: auto;
+  padding: 0 7px;
+  font-size: 11px;
+  font-weight: 600;
+  color: var(--bad);
+  background: var(--bad-soft);
+  border: 1px solid var(--bad-border);
+}
+.aba.renomeando { padding: 0 3px; background: var(--bg-raised); }
+.aba.renomeando input { height: 24px; width: 150px; padding: 0 7px; font-weight: 500; border-color: var(--accent); }
+.abas .nova-aba { width: 28px; height: 28px; }
+
+/* Botões da janela, no estilo de cada sistema. */
+.controles { flex: none; display: flex; align-items: center; height: 100%; }
+.controles:empty { display: none; }
+.so-linux .controles { gap: 10px; padding: 0 12px; }
+.so-linux button.janela {
+  width: 24px;
+  height: 24px;
+  padding: 0;
+  border-radius: 50%;
+  background: var(--bg-hover);
+  color: var(--text-primary);
+}
+.so-linux button.janela:hover { background: var(--border-strong); }
+.so-windows button.janela { width: 46px; height: 100%; padding: 0; border-radius: 0; color: var(--text-primary); }
+.so-windows button.janela.close:hover { background: #c42b1c; color: #fff; }
+.tela-cheia .controles { display: none; }
+
+/* Bordas para redimensionar (a janela não tem a moldura do sistema). */
+.borda { position: fixed; z-index: 20; }
+.borda.n, .borda.s { left: 10px; right: 10px; height: 5px; }
+.borda.e, .borda.w { top: 10px; bottom: 10px; width: 5px; }
+.borda.n { top: 0; cursor: n-resize; }
+.borda.s { bottom: 0; cursor: s-resize; }
+.borda.e { right: 0; cursor: e-resize; }
+.borda.w { left: 0; cursor: w-resize; }
+.borda.ne, .borda.nw, .borda.se, .borda.sw { width: 10px; height: 10px; }
+.borda.ne { top: 0; right: 0; cursor: ne-resize; }
+.borda.nw { top: 0; left: 0; cursor: nw-resize; }
+.borda.se { bottom: 0; right: 0; cursor: se-resize; }
+.borda.sw { bottom: 0; left: 0; cursor: sw-resize; }
+.maximizada .borda, .tela-cheia .borda, .so-macos .borda { display: none; }
+
 /* ------------------------------------------------------------ barra lateral */
 
 .lateral {
@@ -138,14 +260,50 @@ kbd {
   border-right: 1px solid var(--border-subtle);
   display: flex;
   flex-direction: column;
-  padding: 16px 12px 8px 13px;
+  padding: 12px 12px 8px 13px;
   gap: 12px;
   min-height: 0;
 }
+.lateral .secao { padding: 2px 0 0; }
 
-.marca { display: flex; align-items: center; gap: 10px; font-size: 15px; font-weight: 600; padding: 0 3px; }
-.logo { width: 24px; height: 24px; flex: none; }
-.lateral .secao { padding: 6px 0 0; }
+/* Recolhida: um trilho com o número e o status de cada conta. */
+body.recolhida { --lateral: 56px; }
+body.recolhida .lateral > :not(.trilho):not(.trilho-pe) { display: none; }
+body:not(.recolhida) .trilho, body:not(.recolhida) .trilho-pe { display: none; }
+body.recolhida .lateral { padding: 10px 0 8px; align-items: center; }
+body.recolhida .topo-lateral { justify-content: center; padding: 0; }
+body.recolhida .topo-lateral > :not(#lateral-btn) { display: none; }
+.trilho {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 6px;
+  overflow-y: auto;
+  min-height: 0;
+  scrollbar-width: none;
+}
+.trilho::-webkit-scrollbar { display: none; }
+.trilho .conta {
+  position: relative;
+  flex: none;
+  width: 36px;
+  height: 36px;
+  padding: 0;
+  border-radius: 8px;
+  background: var(--bg-panel);
+  border: 1px solid var(--border-default);
+  color: var(--text-secondary);
+  font-size: 12px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+.trilho .conta:hover { border-color: var(--border-strong); color: var(--text-primary); }
+.trilho .conta.selecionado { background: var(--bg-selected); border-color: var(--border-selected); color: var(--text-primary); }
+.trilho .conta.paused { color: var(--text-tertiary); cursor: default; }
+.trilho .conta .dot { position: absolute; top: 4px; right: 4px; width: 6px; height: 6px; }
+.trilho-pe { margin-top: auto; display: flex; flex-direction: column; align-items: center; gap: 4px; padding-top: 8px; }
+.trilho-pe button { width: 36px; height: 36px; padding: 0; color: var(--text-secondary); }
+.trilho-pe button:hover { color: var(--text-primary); }
 
 .cartoes {
   display: flex;
@@ -175,6 +333,7 @@ kbd {
 .cartao:hover { border-color: var(--border-strong); }
 .cartao.selecionado { background: var(--bg-selected); border-color: var(--border-selected); }
 .cartao.dragging { opacity: 0.7; border-color: var(--accent); cursor: grabbing; }
+.cartao.dragging.saindo { opacity: 0.4; border-style: dashed; }
 
 .cartao .l1 { display: flex; align-items: center; gap: 8px; min-width: 0; height: 18px; }
 .num {
@@ -205,6 +364,8 @@ kbd {
 .dot.taken, .dot.blocked, .dot.login { background: var(--bad); box-shadow: 0 0 0 2px color-mix(in srgb, var(--bad) 30%, transparent); }
 .dot.crashed { background: var(--bad); }
 .dot.paused { background: var(--text-tertiary); }
+.dot.bad { background: var(--bad); }
+.dot.warn { background: var(--warn); }
 
 .cartao .name {
   font-size: 13px;
@@ -359,6 +520,7 @@ kbd {
   display: inline;
 }
 .area .vazio .importar button:hover { text-decoration: underline; }
+.area .aba-vazia h1 { margin-top: 0; font-size: 18px; }
 
 /* ------------------------------------------------------------ painel à direita */
 
@@ -481,10 +643,11 @@ kbd {
 .gatilhos { list-style: none; margin: 0; padding: 0 0 0 26px; display: flex; flex-direction: column; gap: 5px; font-size: 12px; color: var(--text-secondary); }
 .gatilhos li { display: flex; align-items: center; gap: 8px; }
 .gatilhos .lucide { color: var(--ok); }
+.campo .texto { font-size: 13px; line-height: 1.5; }
 .resultado { font-size: 12px; color: var(--text-secondary); line-height: 1.45; }
 .resultado.ok { color: var(--ok); }
 .resultado.erro { color: var(--bad); }
-.linha > #avisos-testar, .linha > #avisos-resumo-agora {
+.linha > #avisos-testar, .linha > #avisos-resumo-agora, .linha > button.secundario {
   height: 34px;
   padding: 0 14px;
   background: var(--bg-raised);
