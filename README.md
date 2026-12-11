@@ -4,8 +4,9 @@ Navegador multi-conta para jogos idle, para Linux, Windows e macOS (Tauri 2).
 
 - **Uma sessão por conta**: cada conta tem seus próprios cookies, localStorage e IndexedDB, então dá para logar em contas diferentes do mesmo jogo.
 - **Lado a lado**: todas as contas numa janela só. A arrumação é escolhida na barra de baixo: automática, lado a lado, 1 a 4 colunas, ou **destaque** (a primeira conta grande e as outras empilhadas ao lado). Cada conta tem um cartão na barra lateral, com status, uso de memória/CPU e os botões dela; **arraste os cartões** para mudar a ordem. Clique no nome de uma conta para expandi-la (as outras continuam rodando).
-- **Abas**: separe as contas em abas no alto da janela (por exemplo, uma por jogo). O **+** cria uma aba, dois cliques renomeiam e o ✕ remove (com confirmação; as contas vão para outra aba, nada é apagado). Para mudar uma conta de aba, arraste o cartão até a aba ou escolha no ⚙ da conta. Só as contas da aba aberta aparecem, mas as das outras abas continuam rodando (e economizam CPU se tiverem "Fora de vista" ligado). Uma bolinha amarela ou vermelha na aba avisa que alguma conta dela está com problema. Ctrl+1…9 expandem as contas da aba aberta.
-- **Lives da Twitch e da Kick** (para ganhar os pontos do canal assistindo): adicione o link do canal (`twitch.tv/canal`, `kick.com/canal`) como uma conta.
+- **Abas**: separe as contas em abas no alto da janela (por exemplo, uma por jogo). O **+** cria uma aba, dois cliques renomeiam e o ✕ remove (com confirmação; as contas vão para outra aba, nada é apagado). Para mudar uma conta de aba, arraste o cartão até a aba ou escolha no ⚙ da conta. Só as contas da aba aberta aparecem, mas as das outras abas continuam rodando (e economizam CPU se tiverem "Fora de vista" ligado). Uma bolinha amarela ou vermelha na aba avisa que alguma conta dela está com problema. Ctrl+1…9 expandem as contas da aba aberta. O botão direito na aba abre um menu com renomear, desativar e remover.
+- **Desativar um grupo**: o botão ⏻ ao lado de "Contas" (ou o menu da aba) fecha todas as contas abertas da aba, que param de gastar memória e CPU. A aba fica riscada. Ativar de novo reabre só as contas que o grupo fechou (as que você já tinha pausado continuam pausadas). Enquanto o grupo está desativado, nem a pausa programada nem a volta de uma live reabrem as contas dele.
+- **Lives da Twitch e da Kick** (para ganhar os pontos do canal assistindo): no **+ Conta**, escolha **Twitch** ou **Kick** e digite só o nome do canal (colar o link inteiro também serve, e colar um link de live no campo do jogo troca o tipo sozinho).
   - **Login único**: todas as lives da Twitch usam o mesmo login, e as da Kick outro. Entrou numa, vale para todas (os jogos continuam com uma sessão por conta). "Sair da conta" numa live sai do site em todas as lives dele.
   - O vídeo começa na **menor qualidade** (160p), que gasta bem menos CPU; dá para trocar no player.
   - O cartão mostra **ao vivo** ou **offline** (conferido a cada 2 minutos, sem abrir a página) e, na Twitch, o saldo de pontos do canal.
@@ -33,7 +34,7 @@ Navegador multi-conta para jogos idle, para Linux, Windows e macOS (Tauri 2).
 - **Abrir com o sistema**: opção nas configurações (⚙ no alto) e no menu da bandeja. Ao iniciar com o sistema, o app vai direto para a bandeja.
 - **Uma instância só**: abrir o app de novo só mostra a janela que já está rodando.
 - **Botões para todas as contas** na barra de baixo: silenciar/ativar o som de todas e recarregar todas, ao lado do total de memória e CPU.
-- **Atalhos de teclado** (funcionam com o foco na interface ou dentro do jogo; no macOS, Cmd no lugar de Ctrl):
+- **Atalhos de teclado** (funcionam com o foco na interface ou dentro do jogo; no macOS, Cmd no lugar de Ctrl). O botão ⌨ na barra de baixo mostra a lista num menu, e clicar num item faz a mesma coisa que o atalho:
 
   | Atalho | Ação |
   |---|---|

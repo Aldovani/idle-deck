@@ -38,18 +38,15 @@
     <aside class="lateral" id="lateral">
       <div class="secao">
         <span>Contas</span>
-        <span id="contas-qtd"></span>
+        <span class="secao-direita">
+          <span id="contas-qtd"></span>
+          <button type="button" id="grupo-btn" class="icone pequeno"></button>
+        </span>
       </div>
 
       <div class="cartoes" id="chips"></div>
 
       <button type="button" id="add-btn" class="primary largo"><i data-icon="plus"></i>Conta</button>
-
-      <div class="atalhos">
-        <div class="secao"><span><i data-icon="keyboard"></i>Atalhos</span></div>
-        <ul id="atalhos-lista"></ul>
-        <p id="atalhos-arraste"></p>
-      </div>
 
       <!-- Barra recolhida: só o número e o status de cada conta. -->
       <div class="trilho" id="trilho"></div>
@@ -82,6 +79,12 @@
           Já usa o Idle Deck em outro PC? Exporte as contas lá (⚙ no alto) e
           <button type="button" id="import-btn">importe a lista</button>
         </p>
+      </section>
+
+      <section class="vazio aba-vazia" id="grupo-desativado" hidden>
+        <h1>Grupo desativado</h1>
+        <p>As contas desta aba estão fechadas e não gastam memória nem CPU. Ativar abre de novo as que estavam abertas.</p>
+        <button type="button" id="grupo-ativar" class="primary"><i data-icon="power"></i>Ativar o grupo</button>
       </section>
 
       <section class="vazio aba-vazia" id="aba-vazia" hidden>
@@ -338,21 +341,29 @@
           <button type="button" class="fechar" title="Fechar (Esc)"><i data-icon="x"></i></button>
         </header>
         <div class="conteudo">
+          <div class="tipos" id="add-tipos">
+            <button type="button" data-tipo="jogo"><i data-icon="gamepad-2"></i>Jogo</button>
+            <button type="button" data-tipo="twitch"><i data-icon="radio"></i>Twitch</button>
+            <button type="button" data-tipo="kick"><i data-icon="radio"></i>Kick</button>
+          </div>
+          <label class="campo" id="add-url-field">
+            <span class="rotulo">URL do jogo</span>
+            <input id="add-url" placeholder="URL do jogo" spellcheck="false" />
+          </label>
+          <label class="campo" id="add-canal-field" hidden>
+            <span class="rotulo">Canal</span>
+            <span class="prefixo">
+              <span id="add-prefixo">twitch.tv/</span>
+              <input id="add-canal" placeholder="nome do canal" spellcheck="false" maxlength="100" />
+            </span>
+          </label>
           <label class="campo">
             <span class="rotulo">Nome</span>
             <input id="add-name" placeholder="Nome (ex.: Conta 2)" maxlength="40" />
           </label>
-          <label class="campo">
-            <span class="rotulo">URL do jogo</span>
-            <input id="add-url" placeholder="URL do jogo" required spellcheck="false" />
-          </label>
-          <p class="dica-azul">
+          <p class="dica-azul" id="add-dica">
             <i data-icon="user"></i>
-            <span>Para usar várias contas do mesmo jogo, adicione a mesma URL mais de uma vez. Cada conta tem sua própria sessão.</span>
-          </p>
-          <p class="dica-azul">
-            <i data-icon="radio"></i>
-            <span>Lives da Twitch e da Kick: cole o link do canal (ex.: <code>twitch.tv/canal</code>). O login é um só para todas as lives do mesmo site, o vídeo fica na menor qualidade e a página pode fechar sozinha enquanto o canal está offline.</span>
+            <span id="add-dica-texto"></span>
           </p>
         </div>
         <footer>
@@ -392,6 +403,7 @@
         <span class="sep" id="total-sep" hidden></span>
         <button type="button" id="mute-all-btn" class="icone"></button>
         <button type="button" id="reload-all-btn" class="icone" title="Recarregar todas (Ctrl+Shift+R)"><i data-icon="rotate-cw"></i></button>
+        <button type="button" id="atalhos-btn" class="icone" title="Atalhos de teclado"><i data-icon="keyboard" data-size="16"></i></button>
         <button type="button" id="update-btn" class="update" hidden></button>
         <button type="button" id="notify-btn" class="icone"></button>
       </div>

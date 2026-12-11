@@ -134,6 +134,7 @@ fn importar(
             aba: if c.aba.trim().is_empty() { destino.to_string() } else { abas::por_nome(abas, &c.aba) },
             offline_fechar: live && c.offline_fechar.unwrap_or(true),
             offline_pausada: false,
+            grupo_pausada: false,
         });
     }
     Ok((novas, puladas))
@@ -266,6 +267,7 @@ mod tests {
 
             offline_fechar: false,
             offline_pausada: false,
+            grupo_pausada: false,
         }
     }
 
@@ -309,7 +311,7 @@ mod tests {
 
     #[test]
     fn a_aba_vai_pelo_nome() {
-        let aba = |id: &str, nome: &str| Aba { id: id.into(), nome: nome.into() };
+        let aba = |id: &str, nome: &str| Aba { id: id.into(), nome: nome.into(), desativada: false };
         let mut c1 = conta("Conta 1", "https://pokeidle.io/");
         c1.aba = "p".into();
         let mut c2 = conta("Conta 2", "https://outro.io/");

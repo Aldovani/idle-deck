@@ -128,6 +128,9 @@ pub struct Account {
     /// A página está fechada porque o canal ficou offline (só isso a abre sozinha).
     #[serde(default)]
     pub offline_pausada: bool,
+    /// Fechada porque o grupo (aba) foi desativado: ativar o grupo abre de novo.
+    #[serde(default)]
+    pub grupo_pausada: bool,
 }
 
 /// Opções de economia (quadros por segundo fora de vista; 0 = desligada).
@@ -659,6 +662,7 @@ async fn add_account(app: AppHandle, name: String, url: String) -> Result<Accoun
         // Live: por padrão a página fecha com o canal offline.
         offline_fechar: lives::canal(url.as_str()).is_some(),
         offline_pausada: false,
+        grupo_pausada: false,
     };
 
     let window = app.get_window("main").ok_or("janela principal não encontrada")?;
@@ -1017,6 +1021,20 @@ async fn set_paused(app: AppHandle, id: String, paused: bool) -> Result<(), Stri
     pausar(&app, &id, paused, false)
 }
 
+/// Marca (ou desmarca) a conta como fechada pelo grupo desativado.
+pub(crate) fn marcar_grupo(app: &AppHandle, id: &str, fechada: bool) {
+    let state = app.state::<AppState>();
+    let mut accounts = state.accounts.lock().unwrap();
+    if let Some(acc) = accounts.iter_mut().find(|a| a.id == id) {
+        if acc.grupo_pausada != fechada {
+            acc.grupo_pausada = fechada;
+            let _ = state.save(&accounts);
+            drop(accounts);
+            let _ = app.emit_to("toolbar", "accounts-changed", ());
+        }
+    }
+}
+
 /// Pausa ou acorda uma conta. `auto`: pela pausa programada (só ela acorda o que
 /// pausou sozinha). Não pode rodar na thread principal (acordar cria o webview).
 pub(crate) fn pausar(app: &AppHandle, id: &str, paused: bool, auto: bool) -> Result<(), String> {
@@ -1024,24 +1042,33 @@ pub(crate) fn pausar(app: &AppHandle, id: &str, paused: bool, auto: bool) -> Res
     let id = id.to_string();
     let state = app.state::<AppState>();
     let acc = {
+        // A pausa programada não acorda contas de um grupo desativado.
+        let settings = state.settings.lock().unwrap();
         let mut accounts = state.accounts.lock().unwrap();
         let acc = accounts
             .iter_mut()
             .find(|a| a.id == id)
             .ok_or("conta não encontrada")?;
+        if !paused && auto && abas::desativada(acc, &settings) {
+            return Ok(());
+        }
+        drop(settings);
         if acc.paused == paused {
-            // Pausada na mão o que o horário (ou o offline) pausou: agora não acorda mais sozinha.
-            if !auto && (acc.auto_paused || acc.offline_pausada) {
+            // Pausada na mão o que o horário (ou o offline, ou o grupo) pausou: agora não acorda mais sozinha.
+            if !auto && (acc.auto_paused || acc.offline_pausada || acc.grupo_pausada) {
                 acc.auto_paused = false;
                 acc.offline_pausada = false;
+                acc.grupo_pausada = false;
                 state.save(&accounts)?;
             }
             return Ok(());
         }
         acc.paused = paused;
         acc.auto_paused = paused && auto;
-        // Pausar ou acordar na mão: a live não abre mais sozinha (`lives.rs` marca depois de fechar).
+        // Pausar ou acordar na mão: não abre mais sozinha (`lives.rs` e
+        // `abas.rs` marcam depois de fechar).
         acc.offline_pausada = false;
+        acc.grupo_pausada = false;
         let acc = acc.clone();
         state.save(&accounts)?;
         acc
@@ -1222,7 +1249,8 @@ pub fn run() {
             abas::remover_aba,
             abas::set_aba,
             abas::mover_para_aba,
-            lives::lives_estado
+            lives::lives_estado,
+            abas::ativar_aba
         ])
         .setup(|app| {
             let config_dir = app.path().app_config_dir()?;

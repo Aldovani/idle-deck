@@ -237,12 +237,16 @@ fn emitir(app: &AppHandle, estado: &Estado) {
 
 /// Uma rodada: confere cada live e abre ou fecha a página.
 fn conferir(app: &AppHandle, cliente: &reqwest::Client) {
-    let contas: Vec<(Account, Site, String)> = {
+    let contas: Vec<(Account, Site, String, bool)> = {
         let state = app.state::<AppState>();
+        let settings = state.settings.lock().unwrap();
         let accounts = state.accounts.lock().unwrap();
-        accounts.iter().filter_map(|a| canal(&a.url).map(|(s, c)| (a.clone(), s, c))).collect()
+        accounts
+            .iter()
+            .filter_map(|a| canal(&a.url).map(|(s, c)| (a.clone(), s, c, crate::abas::desativada(a, &settings))))
+            .collect()
     };
-    for (acc, site, nome) in contas {
+    for (acc, site, nome, grupo_desativado) in contas {
         let resultado = tauri::async_runtime::block_on(ao_vivo(cliente, site, &nome));
         #[cfg(debug_assertions)]
         eprintln!("[idle-deck] live {} ({nome}): {resultado:?}", acc.id);
@@ -271,6 +275,8 @@ fn conferir(app: &AppHandle, cliente: &reqwest::Client) {
                     marcar_offline(app, &acc.id, true);
                 }
             }
+            // Grupo desativado: a live fica fechada até o grupo ser ativado.
+            Acao::Abrir if grupo_desativado => {}
             Acao::Abrir => {
                 marcar_offline(app, &acc.id, false);
                 if let Err(e) = pausar(app, &acc.id, false, false) {
@@ -379,6 +385,7 @@ mod tests {
             aba: String::new(),
             offline_fechar: false,
             offline_pausada: false,
+            grupo_pausada: false,
         }
     }
 
