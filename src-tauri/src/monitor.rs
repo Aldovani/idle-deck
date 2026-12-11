@@ -263,6 +263,7 @@ pub(crate) fn abrir(app: &AppHandle, conta: Option<String>) {
         .iter()
         .any(|a| a.id == id && !a.paused);
     if ativa {
+        crate::abas::mostrar_conta(app, &id);
         crate::atalhos::set_focus(app, Some(id));
     }
 }

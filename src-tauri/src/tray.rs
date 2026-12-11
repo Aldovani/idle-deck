@@ -158,6 +158,18 @@ fn refazer(app: &AppHandle) {
     atualizar(app);
 }
 
+/// "Abrir com o sistema" nas configurações: liga/desliga (`ligar`) ou só
+/// consulta (`None`). Devolve o estado de verdade.
+#[tauri::command]
+pub fn abrir_com_sistema(app: AppHandle, ligar: Option<bool>) -> Result<bool, String> {
+    if let Some(ligar) = ligar {
+        let r = if ligar { app.autolaunch().enable() } else { app.autolaunch().disable() };
+        refazer(&app);
+        r.map_err(|e| format!("Não consegui mudar: {e}"))?;
+    }
+    app.autolaunch().is_enabled().map_err(|e| e.to_string())
+}
+
 pub fn setup(app: &AppHandle) -> tauri::Result<()> {
     app.manage(Bandeja::default());
     let atual = linhas(app);
@@ -186,7 +198,9 @@ pub fn setup(app: &AppHandle) -> tauri::Result<()> {
             }
             "updates" => {
                 let app = app.clone();
-                tauri::async_runtime::spawn(async move { crate::atualizacao::check(&app, true).await });
+                tauri::async_runtime::spawn(async move {
+                    let _ = crate::atualizacao::check(&app, true).await;
+                });
             }
             "exportar" => crate::transferir::exportar_dialogo(app),
             "importar" => crate::transferir::importar_dialogo(app),

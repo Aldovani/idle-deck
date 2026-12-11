@@ -60,10 +60,11 @@ fn updater(app: &AppHandle) -> Result<Option<tauri_plugin_updater::Updater>, Str
 }
 
 /// Procura uma versão nova. `manual`: veio do menu (avisa também quando não há).
-pub async fn check(app: &AppHandle, manual: bool) {
+/// Devolve a versão nova, se houver.
+pub async fn check(app: &AppHandle, manual: bool) -> Result<Option<String>, String> {
     let result = match updater(app) {
         Ok(Some(u)) => u.check().await.map_err(|e| e.to_string()),
-        Ok(None) => return,
+        Ok(None) => return Ok(None),
         Err(e) => Err(e),
     };
     let state = app.state::<Atualizacao>();
@@ -80,20 +81,35 @@ pub async fn check(app: &AppHandle, manual: bool) {
                     "Clique em ⬆ na barra do Idle Deck para atualizar (o app reinicia).",
                 );
             }
+            Ok(Some(version))
         }
         Ok(None) => {
             if manual {
                 let current = app.package_info().version.to_string();
                 monitor::notify(app, "Idle Deck está atualizado", &format!("Você já está na versão {current}."));
             }
+            Ok(None)
         }
         Err(e) => {
             eprintln!("[idle-deck] falha ao procurar atualização: {e}");
             if manual {
                 monitor::notify(app, "Não consegui procurar atualizações", &e);
             }
+            Err(e)
         }
     }
+}
+
+/// "Procurar atualização" nas configurações: a resposta aparece no painel.
+#[tauri::command]
+pub async fn procurar_atualizacao(app: AppHandle) -> Result<Option<String>, String> {
+    check(&app, false).await
+}
+
+/// Versão instalada (rodapé das configurações).
+#[tauri::command]
+pub fn versao(app: AppHandle) -> String {
+    app.package_info().version.to_string()
 }
 
 fn first_check() -> Duration {
@@ -108,7 +124,7 @@ pub fn start(app: AppHandle) {
     std::thread::spawn(move || {
         std::thread::sleep(first_check());
         loop {
-            tauri::async_runtime::block_on(check(&app, false));
+            let _ = tauri::async_runtime::block_on(check(&app, false));
             std::thread::sleep(CHECK_EVERY);
         }
     });

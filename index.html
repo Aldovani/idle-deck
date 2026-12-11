@@ -9,23 +9,33 @@
   </head>
   <!--
     Esta página ocupa a janela inteira. As contas são webviews nativas desenhadas
-    POR CIMA dela, no espaço que sobra entre a barra lateral, o painel e a barra de
-    baixo (o Rust recebe esse espaço por `set_chrome`). Nada daqui pode aparecer
+    POR CIMA dela, no espaço que sobra entre a barra de cima, a barra lateral, o
+    painel e a barra de baixo (o Rust recebe esse espaço por `set_chrome`). Nada daqui pode aparecer
     sobre a área das contas: dicas usam `title` e menus são nativos (<select>).
   -->
   <body>
-    <aside class="lateral" id="lateral">
-      <div class="marca">
-        <svg class="logo" viewBox="0 0 24 24" aria-hidden="true">
-          <rect width="24" height="24" rx="5" fill="#1E2129" />
-          <rect x="5" y="5" width="6.5" height="6.5" rx="1.5" fill="#5B8CFF" />
-          <rect x="12.5" y="5" width="6.5" height="6.5" rx="1.5" fill="#3ECF7A" />
-          <rect x="5" y="12.5" width="6.5" height="6.5" rx="1.5" fill="#F0B429" />
-          <rect x="12.5" y="12.5" width="6.5" height="6.5" rx="1.5" fill="#8B92A3" />
-        </svg>
-        <span>Idle Deck</span>
+    <!-- Barra de cima: faz o papel da barra de título (arrastar move a janela). -->
+    <header class="topo" id="topo">
+      <div class="controles" id="controles-esq"></div>
+      <div class="topo-lateral">
+        <button type="button" id="lateral-btn" class="icone"></button>
+        <div class="marca">
+          <svg class="logo" viewBox="0 0 24 24" aria-hidden="true">
+            <rect width="24" height="24" rx="5" fill="#1E2129" />
+            <rect x="5" y="5" width="6.5" height="6.5" rx="1.5" fill="#5B8CFF" />
+            <rect x="12.5" y="5" width="6.5" height="6.5" rx="1.5" fill="#3ECF7A" />
+            <rect x="5" y="12.5" width="6.5" height="6.5" rx="1.5" fill="#F0B429" />
+            <rect x="12.5" y="12.5" width="6.5" height="6.5" rx="1.5" fill="#8B92A3" />
+          </svg>
+          <span>Idle Deck</span>
+        </div>
+        <button type="button" id="config-btn" class="icone" title="Configurações"><i data-icon="settings" data-size="16"></i></button>
       </div>
+      <div class="abas" id="abas"></div>
+      <div class="controles" id="controles-dir"></div>
+    </header>
 
+    <aside class="lateral" id="lateral">
       <div class="secao">
         <span>Contas</span>
         <span id="contas-qtd"></span>
@@ -38,7 +48,14 @@
       <div class="atalhos">
         <div class="secao"><span><i data-icon="keyboard"></i>Atalhos</span></div>
         <ul id="atalhos-lista"></ul>
-        <p id="atalhos-arraste">Arraste um cartão para mudar a ordem.</p>
+        <p id="atalhos-arraste"></p>
+      </div>
+
+      <!-- Barra recolhida: só o número e o status de cada conta. -->
+      <div class="trilho" id="trilho"></div>
+      <div class="trilho-pe">
+        <button type="button" id="trilho-add" class="icone" title="Adicionar conta"><i data-icon="plus" data-size="16"></i></button>
+        <button type="button" id="trilho-config" class="icone" title="Configurações"><i data-icon="settings" data-size="16"></i></button>
       </div>
     </aside>
 
@@ -62,13 +79,21 @@
           <li><i data-icon="user"></i>Para usar várias contas do mesmo jogo, adicione a mesma URL mais de uma vez.</li>
         </ul>
         <p class="importar">
-          Já usa o Idle Deck em outro PC? Exporte as contas lá (menu da bandeja) e
+          Já usa o Idle Deck em outro PC? Exporte as contas lá (⚙ no alto) e
           <button type="button" id="import-btn">importe a lista</button>
+        </p>
+      </section>
+
+      <section class="vazio aba-vazia" id="aba-vazia" hidden>
+        <h1>Nenhuma conta nesta aba</h1>
+        <p>
+          Clique em + Conta para adicionar uma aqui. Para trazer uma conta de outra aba, abra a aba
+          dela e arraste o cartão até esta aba lá em cima.
         </p>
       </section>
     </main>
 
-    <!-- Painel à direita: um por vez (editar conta, avisos ou adicionar conta). -->
+    <!-- Painel à direita: um por vez (editar conta, avisos, configurações ou adicionar conta). -->
     <aside class="painel" id="painel" hidden>
       <!-- Editar conta -->
       <form id="edit-form" hidden>
@@ -82,6 +107,10 @@
             <span class="rotulo">Nome</span>
             <input id="edit-name" placeholder="Nome" maxlength="40" required />
           </label>
+          <div class="campo" id="edit-aba-field" hidden>
+            <span class="rotulo" data-ajuda="Em que aba a conta aparece. As contas das outras abas continuam rodando.">Aba</span>
+            <select id="edit-aba"></select>
+          </div>
           <div class="campo">
             <span class="rotulo" data-ajuda="Recarregar a página de tempos em tempos (jogos idle ficam lentos depois de muitas horas)">Recarga programada</span>
             <select id="edit-reload">
@@ -244,6 +273,52 @@
           <div class="botoes">
             <button type="submit" class="primary">Salvar</button>
             <button type="button" id="avisos-cancel">Cancelar</button>
+          </div>
+        </footer>
+      </form>
+
+      <!-- Configurações (⚙ no alto): tudo o que antes ficava só no menu da bandeja. -->
+      <form id="config-form" hidden>
+        <header>
+          <i data-icon="settings"></i>
+          <h2>Configurações</h2>
+          <button type="button" class="fechar" title="Fechar (Esc)"><i data-icon="x"></i></button>
+        </header>
+        <div class="conteudo">
+          <div class="campo">
+            <span class="rotulo">Avisos</span>
+            <span class="texto" id="config-avisos"></span>
+            <div class="linha">
+              <button type="button" id="config-avisos-btn" class="secundario"><i data-icon="bell"></i>Configurar avisos…</button>
+            </div>
+          </div>
+          <div class="campo">
+            <span class="rotulo">Ao ligar o computador</span>
+            <label class="check">
+              <input type="checkbox" id="config-autostart" />
+              abrir o Idle Deck junto com o sistema (direto na bandeja, com as contas rodando)
+            </label>
+          </div>
+          <div class="campo">
+            <span class="rotulo">Lista de contas</span>
+            <div class="linha">
+              <button type="button" id="config-exportar" class="secundario"><i data-icon="upload"></i>Exportar…</button>
+              <button type="button" id="config-importar" class="secundario"><i data-icon="download"></i>Importar…</button>
+            </div>
+            <span class="nota">Para levar as contas (com as abas e as opções) para outro PC. O login não vai junto: lá, entre em cada conta de novo.</span>
+          </div>
+          <div class="campo">
+            <span class="rotulo">Atualizações</span>
+            <div class="linha">
+              <button type="button" id="config-atualizar" class="secundario"><i data-icon="refresh-cw"></i>Procurar atualização</button>
+              <span class="nota" id="config-versao"></span>
+            </div>
+            <span class="resultado" id="config-atualizar-resultado" hidden></span>
+          </div>
+        </div>
+        <footer>
+          <div class="botoes">
+            <button type="button" id="config-fechar">Fechar</button>
           </div>
         </footer>
       </form>
