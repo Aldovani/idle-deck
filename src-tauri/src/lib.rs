@@ -31,6 +31,7 @@ mod janela;
 mod jogo;
 mod layout;
 mod links;
+mod lives;
 mod memoria;
 mod monitor;
 mod pausa;
@@ -120,6 +121,13 @@ pub struct Account {
     /// Id da aba da conta ("" ou aba que não existe mais = primeira aba; ver `abas.rs`).
     #[serde(default)]
     pub aba: String,
+    /// Live (Twitch/Kick): fechar a página quando o canal fica offline e abrir
+    /// quando volta (ver `lives.rs`).
+    #[serde(default)]
+    pub offline_fechar: bool,
+    /// A página está fechada porque o canal ficou offline (só isso a abre sozinha).
+    #[serde(default)]
+    pub offline_pausada: bool,
 }
 
 /// Opções de economia (quadros por segundo fora de vista; 0 = desligada).
@@ -140,6 +148,8 @@ struct Edicao {
     reload_mem_mb: u32,
     pause_at: String,
     economia: u32,
+    #[serde(default)]
+    offline_fechar: bool,
 }
 
 fn default_zoom() -> f64 {
@@ -435,18 +445,24 @@ fn spawn_account(app: &AppHandle, window: &Window, acc: &Account) -> Result<(), 
             }
         });
 
+    if let Some(site) = lives::site(&acc.url) {
+        builder = builder.initialization_script(site.script());
+    }
+
     // Sessão separada por conta: cookies, localStorage e IndexedDB próprios.
+    // Lives da Twitch e da Kick: uma sessão por site (login único).
+    let sessao = lives::sessao(acc);
     #[cfg(target_os = "windows")]
     {
         builder = builder
-            .profile_identifier(profile_id(&acc.id))
+            .profile_identifier(profile_id(&sessao))
             .additional_browser_args(win::BROWSER_ARGS);
     }
     #[cfg(target_os = "macos")]
     {
         let handle = app.clone();
         builder = builder
-            .profile_identifier(profile_id(&acc.id))
+            .profile_identifier(profile_id(&sessao))
             .background_throttling(tauri::utils::config::BackgroundThrottlingPolicy::Disabled)
             .on_page_load(move |wv, payload| {
                 mac::on_page_load(&handle, wv.label(), payload.event(), payload.url())
@@ -454,7 +470,7 @@ fn spawn_account(app: &AppHandle, window: &Window, acc: &Account) -> Result<(), 
     }
     #[cfg(target_os = "linux")]
     {
-        let data_dir = app.state::<AppState>().sessions_dir.join(&acc.id);
+        let data_dir = app.state::<AppState>().sessions_dir.join(&sessao);
         fs::create_dir_all(&data_dir).map_err(|e| e.to_string())?;
         builder = builder.data_directory(data_dir);
     }
@@ -640,6 +656,9 @@ async fn add_account(app: AppHandle, name: String, url: String) -> Result<Accoun
         economia: 0,
         // Conta nova entra na aba aberta.
         aba: abas::ativa(&state.settings.lock().unwrap()),
+        // Live: por padrão a página fecha com o canal offline.
+        offline_fechar: lives::canal(url.as_str()).is_some(),
+        offline_pausada: false,
     };
 
     let window = app.get_window("main").ok_or("janela principal não encontrada")?;
@@ -657,13 +676,17 @@ async fn add_account(app: AppHandle, name: String, url: String) -> Result<Accoun
 #[tauri::command]
 fn remove_account(app: AppHandle, id: String) -> Result<(), String> {
     let state = app.state::<AppState>();
-    {
+    // Sessão que só esta conta usa (a do site é das outras lives também).
+    let sessao_sozinha = {
         let mut accounts = state.accounts.lock().unwrap();
         // Remover é a mudança mais destrutiva: sempre guarda a lista de antes.
         state.backups.before_write(&state.store_file, true);
+        let sessao = accounts.iter().find(|a| a.id == id).map(lives::sessao);
         accounts.retain(|a| a.id != id);
         state.save(&accounts)?;
-    }
+        sessao.filter(|s| !accounts.iter().any(|a| &lives::sessao(a) == s))
+    };
+    app.state::<lives::Lives>().forget(&id);
     app.state::<Monitor>().forget(&id);
     app.state::<Jogo>().forget(&id);
     app.state::<Scheduler>().forget(&id);
@@ -685,15 +708,17 @@ fn remove_account(app: AppHandle, id: String) -> Result<(), String> {
     #[cfg(any(target_os = "windows", target_os = "macos"))]
     {
         platform::detach(&id);
-        let app = app.clone();
-        std::thread::spawn(move || {
-            std::thread::sleep(Duration::from_secs(2));
-            let _ = tauri::async_runtime::block_on(app.remove_profile(profile_id(&id)));
-        });
+        if let Some(sessao) = sessao_sozinha {
+            let app = app.clone();
+            std::thread::spawn(move || {
+                std::thread::sleep(Duration::from_secs(2));
+                let _ = tauri::async_runtime::block_on(app.remove_profile(profile_id(&sessao)));
+            });
+        }
     }
     #[cfg(target_os = "linux")]
-    {
-        let dir = state.sessions_dir.join(&id);
+    if let Some(sessao) = sessao_sozinha {
+        let dir = state.sessions_dir.join(&sessao);
         std::thread::spawn(move || {
             std::thread::sleep(Duration::from_secs(2));
             let _ = fs::remove_dir_all(dir);
@@ -822,7 +847,7 @@ fn hide_to_tray(app: &AppHandle) {
 /// Edita nome, recargas e retomada de uma conta.
 #[tauri::command]
 fn update_account(app: AppHandle, id: String, edit: Edicao) -> Result<Account, String> {
-    let Edicao { name, reload_hours, retake, reload_mem_mb, pause_at, economia } = edit;
+    let Edicao { name, reload_hours, retake, reload_mem_mb, pause_at, economia, offline_fechar } = edit;
     let name = name.trim();
     if name.is_empty() {
         return Err("Informe um nome para a conta".into());
@@ -854,6 +879,7 @@ fn update_account(app: AppHandle, id: String, edit: Edicao) -> Result<Account, S
         acc.reload_mem_mb = reload_mem_mb;
         acc.pause_at = pause_at;
         acc.economia = economia;
+        acc.offline_fechar = offline_fechar;
         let updated = acc.clone();
         state.save(&accounts)?;
         if schedule_changed {
@@ -892,6 +918,20 @@ fn sair_da_conta(app: AppHandle, id: String) -> Result<(), String> {
         std::thread::sleep(Duration::from_secs(2));
         let _ = wv.navigate(url);
         app.state::<Scheduler>().touch(&id);
+        // Lives da Twitch/Kick: o login é do site, então as outras saíram junto.
+        let outras: Vec<String> = {
+            let state = app.state::<AppState>();
+            let accounts = state.accounts.lock().unwrap();
+            let sessao = accounts.iter().find(|a| a.id == id).map(lives::sessao);
+            accounts
+                .iter()
+                .filter(|a| a.id != id && !a.paused && Some(lives::sessao(a)) == sessao)
+                .map(|a| a.id.clone())
+                .collect()
+        };
+        for outra in outras {
+            atalhos::reload_one(&app, &outra);
+        }
     });
     Ok(())
 }
@@ -990,15 +1030,18 @@ pub(crate) fn pausar(app: &AppHandle, id: &str, paused: bool, auto: bool) -> Res
             .find(|a| a.id == id)
             .ok_or("conta não encontrada")?;
         if acc.paused == paused {
-            // Pausada na mão o que o horário pausou: agora o horário não acorda mais.
-            if !auto && acc.auto_paused {
+            // Pausada na mão o que o horário (ou o offline) pausou: agora não acorda mais sozinha.
+            if !auto && (acc.auto_paused || acc.offline_pausada) {
                 acc.auto_paused = false;
+                acc.offline_pausada = false;
                 state.save(&accounts)?;
             }
             return Ok(());
         }
         acc.paused = paused;
         acc.auto_paused = paused && auto;
+        // Pausar ou acordar na mão: a live não abre mais sozinha (`lives.rs` marca depois de fechar).
+        acc.offline_pausada = false;
         let acc = acc.clone();
         state.save(&accounts)?;
         acc
@@ -1178,7 +1221,8 @@ pub fn run() {
             abas::renomear_aba,
             abas::remover_aba,
             abas::set_aba,
-            abas::mover_para_aba
+            abas::mover_para_aba,
+            lives::lives_estado
         ])
         .setup(|app| {
             let config_dir = app.path().app_config_dir()?;
@@ -1212,6 +1256,8 @@ pub fn run() {
             atualizacao::start(app.handle().clone());
             app.manage(Jogo::default());
             jogo::start(app.handle().clone());
+            app.manage(lives::Lives::default());
+            lives::start(app.handle().clone());
             #[cfg(target_os = "linux")]
             uso::start(app.handle().clone(), sessions_dir.clone());
             #[cfg(any(target_os = "windows", target_os = "macos"))]

@@ -5,6 +5,12 @@ Navegador multi-conta para jogos idle, para Linux, Windows e macOS (Tauri 2).
 - **Uma sessão por conta**: cada conta tem seus próprios cookies, localStorage e IndexedDB, então dá para logar em contas diferentes do mesmo jogo.
 - **Lado a lado**: todas as contas numa janela só. A arrumação é escolhida na barra de baixo: automática, lado a lado, 1 a 4 colunas, ou **destaque** (a primeira conta grande e as outras empilhadas ao lado). Cada conta tem um cartão na barra lateral, com status, uso de memória/CPU e os botões dela; **arraste os cartões** para mudar a ordem. Clique no nome de uma conta para expandi-la (as outras continuam rodando).
 - **Abas**: separe as contas em abas no alto da janela (por exemplo, uma por jogo). O **+** cria uma aba, dois cliques renomeiam e o ✕ remove (com confirmação; as contas vão para outra aba, nada é apagado). Para mudar uma conta de aba, arraste o cartão até a aba ou escolha no ⚙ da conta. Só as contas da aba aberta aparecem, mas as das outras abas continuam rodando (e economizam CPU se tiverem "Fora de vista" ligado). Uma bolinha amarela ou vermelha na aba avisa que alguma conta dela está com problema. Ctrl+1…9 expandem as contas da aba aberta.
+- **Lives da Twitch e da Kick** (para ganhar os pontos do canal assistindo): adicione o link do canal (`twitch.tv/canal`, `kick.com/canal`) como uma conta.
+  - **Login único**: todas as lives da Twitch usam o mesmo login, e as da Kick outro. Entrou numa, vale para todas (os jogos continuam com uma sessão por conta). "Sair da conta" numa live sai do site em todas as lives dele.
+  - O vídeo começa na **menor qualidade** (160p), que gasta bem menos CPU; dá para trocar no player.
+  - O cartão mostra **ao vivo** ou **offline** (conferido a cada 2 minutos, sem abrir a página) e, na Twitch, o saldo de pontos do canal.
+  - No ⚙ da live, "Quando o canal estiver offline": **fechar a página e abrir quando a live começar** (padrão; não gasta memória nem CPU) ou **manter a página aberta**. Abrir na mão um canal offline vale até a próxima live acabar.
+  - O baú de bônus da Twitch não é clicado sozinho.
 - **Barra lateral recolhível**: o botão no canto de cima recolhe a barra lateral num trilho fino, só com o número e o status de cada conta (clique para expandir).
 - **Barra de título própria**: a barra de cima faz o papel da barra de título (arrastar move a janela, dois cliques maximizam), com os botões de minimizar, maximizar e fechar do lado e na ordem que o sistema usa. No macOS ficam os botões coloridos do sistema.
 - **Configurações (⚙ no alto)**: avisos, abrir com o sistema, exportar/importar contas e procurar atualização, num painel só (as mesmas opções continuam no menu da bandeja).
@@ -146,6 +152,7 @@ Remover uma conta pelo app apaga também a sessão dela.
 | `src-tauri/src/backup.rs` | Backup e restauração automática do `accounts.json` (com testes) |
 | `src-tauri/src/transferir.rs` | Exportar e importar a lista de contas (com testes) |
 | `src-tauri/src/tray.rs` | Ícone na bandeja, menu e abrir com o sistema |
+| `src-tauri/src/lives.rs` | Lives da Twitch e da Kick: canal pela URL, sessão por site, ao vivo/offline, menor qualidade e pontos (com testes) |
 | `src-tauri/src/abas.rs` | Abas: criar, renomear, remover, trocar e mover conta de aba (com testes) |
 | `src-tauri/src/janela.rs` | Botões da barra de título própria, no lado e na ordem do sistema (com testes) |
 | `src-tauri/src/links.rs` | Decide se uma nova janela abre no app ou no navegador padrão (com testes) |

@@ -91,7 +91,7 @@ fn pedido(destino: &Destino, titulo: &str, corpo: &str) -> (Url, Value) {
 /// criar o cliente. Usa o *ring*, o mesmo do atualizador (o aws-lc-rs, sugerido
 /// no lugar dele, é uma dependência em C pesada só pelo pós-quântico).
 #[allow(deprecated)]
-fn instalar_cripto() {
+pub(crate) fn instalar_cripto() {
     if rustls::crypto::CryptoProvider::get_default().is_none() {
         let _ = rustls::crypto::ring::default_provider().install_default();
     }

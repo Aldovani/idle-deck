@@ -397,6 +397,18 @@ body.recolhida .topo-lateral > :not(#lateral-btn) { display: none; }
   padding-left: 6px;
 }
 .cartao .usage .busy { color: var(--warn); font-weight: 600; }
+.selo-live {
+  flex: none;
+  font-size: 10px;
+  font-weight: 600;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  padding: 1px 5px;
+  border-radius: 4px;
+  color: var(--text-tertiary);
+  background: var(--bg-hover);
+}
+.selo-live.ao-vivo { color: #fff; background: var(--bad); }
 
 .cartao .l2 {
   font-size: 11px;
@@ -702,6 +714,7 @@ body.recolhida .topo-lateral > :not(#lateral-btn) { display: none; }
   border-radius: 8px;
 }
 .dica-azul .lucide { color: var(--accent); margin-top: 1px; }
+.dica-azul code { font: inherit; font-weight: 600; }
 
 /* ------------------------------------------------------------ barra de baixo */
 

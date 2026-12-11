@@ -28,6 +28,7 @@ import {
   PanelLeftClose,
   PanelLeftOpen,
   Pause,
+  Radio,
   Play,
   Plus,
   RefreshCw,
@@ -61,7 +62,13 @@ type Account = {
   economia: number;
   /** Id da aba ("" ou aba que não existe mais = primeira aba). */
   aba: string;
+  /** Live: fechar a página com o canal offline. */
+  offline_fechar: boolean;
+  /** A página está fechada porque o canal ficou offline. */
+  offline_pausada: boolean;
 };
+/** Ao vivo ou offline (null: ainda não conferiu) e pontos do canal (Twitch). */
+type Live = { id: string; site: "Twitch" | "Kick"; ao_vivo: boolean | null; pontos: string };
 type Aba = { id: string; nome: string };
 type Settings = {
   notifications: boolean;
@@ -142,6 +149,7 @@ const ICONS = {
   "panel-left-close": PanelLeftClose,
   "panel-left-open": PanelLeftOpen,
   pause: Pause,
+  radio: Radio,
   play: Play,
   plus: Plus,
   "refresh-cw": RefreshCw,
@@ -196,6 +204,9 @@ const lateralBtn = $<HTMLButtonElement>("lateral-btn");
 const abaVaziaEl = $<HTMLElement>("aba-vazia");
 const editAba = $<HTMLSelectElement>("edit-aba");
 const editAbaField = $<HTMLDivElement>("edit-aba-field");
+const editOffline = $<HTMLSelectElement>("edit-offline");
+const editOfflineField = $<HTMLDivElement>("edit-offline-field");
+const editRetakeField = $<HTMLDivElement>("edit-retake-field");
 const configForm = $<HTMLFormElement>("config-form");
 const contasQtd = $<HTMLSpanElement>("contas-qtd");
 const form = $<HTMLFormElement>("add-form");
@@ -242,6 +253,7 @@ const atalhosArraste = $<HTMLParagraphElement>("atalhos-arraste");
 
 let accounts: Account[] = [];
 const statuses = new Map<string, StatusEvent>();
+const lives = new Map<string, Live>();
 const usage = new Map<string, Usage>();
 let focused: string | null = null;
 let confirmingRemove: string | null = null;
@@ -355,6 +367,34 @@ async function setFocus(id: string | null) {
   focused = id;
   await call("set_focus_account", { id });
   render();
+}
+
+// ------------------------------------------------------------ lives (Twitch e Kick)
+
+/**
+ * "Twitch" ou "Kick" se a conta é desses sites (o login é do site). Quem sabe
+ * é o Rust (`live-status`); antes da primeira checagem vale o endereço.
+ */
+function siteDe(acc: Account): "Twitch" | "Kick" | null {
+  const live = lives.get(acc.id);
+  if (live) return live.site;
+  try {
+    const h = new URL(acc.url).hostname.toLowerCase();
+    const e = (d: string) => h === d || h.endsWith("." + d);
+    return e("twitch.tv") ? "Twitch" : e("kick.com") ? "Kick" : null;
+  } catch {
+    return null;
+  }
+}
+/** A conta é a página de um canal (uma live)? */
+function ehLive(acc: Account) {
+  if (lives.has(acc.id)) return true;
+  if (!siteDe(acc)) return false;
+  try {
+    return new URL(acc.url).pathname.split("/").filter(Boolean).length === 1;
+  } catch {
+    return false;
+  }
 }
 
 function retakeLabel(retake: string) {
@@ -555,6 +595,14 @@ function openEditor(acc: Account) {
     }),
   );
   editAba.value = abaDe(acc.aba);
+  const live = ehLive(acc);
+  editOfflineField.hidden = !live;
+  editOffline.value = acc.offline_fechar ? "fechar" : "manter";
+  editRetakeField.hidden = live;
+  const site = siteDe(acc);
+  sairBtn.title = site
+    ? `Sai da ${site} (o login é um só para todas as lives da ${site}: todas saem juntas) e abre a página de novo, para entrar com outro usuário`
+    : SAIR_TITLE;
   editQuedas.replaceChildren();
   editDispTexto.textContent = "";
   editDispFaixa.replaceChildren();
@@ -944,6 +992,15 @@ function renderCard(acc: Account, i: number) {
   });
 
   l1.append(num, dot, name);
+  const live = lives.get(acc.id);
+  const aoVivo = live?.ao_vivo ?? null;
+  if (aoVivo !== null) {
+    const selo = document.createElement("span");
+    selo.className = "selo-live" + (aoVivo ? " ao-vivo" : "");
+    selo.textContent = aoVivo ? "ao vivo" : "offline";
+    selo.title = aoVivo ? "O canal está ao vivo" : "O canal está offline (confere a cada 2 minutos)";
+    l1.append(selo);
+  }
   if (hours && !acc.paused) {
     const timer = document.createElement("span");
     timer.className = "timer";
@@ -960,14 +1017,21 @@ function renderCard(acc: Account, i: number) {
   // Linha 2: o status por extenso.
   const l2 = document.createElement("div");
   l2.className = "l2";
-  if (acc.paused) {
+  if (acc.paused && acc.offline_pausada) {
+    l2.textContent = "Offline · abre sozinha quando a live começar";
+  } else if (acc.paused) {
     l2.textContent = acc.pause_at ? `Pausada · dorme das ${acc.pause_at.replace("-", " às ")}` : STATUS_LABEL.paused;
+  } else if (aoVivo === false && (!st || st.status === "ok")) {
+    l2.textContent = acc.offline_fechar ? "Offline · a página fecha na próxima live que acabar" : "Offline · página aberta";
+  } else if (live?.pontos && (!st || st.status === "ok")) {
+    l2.textContent = `Assistindo · ${live.pontos} pontos`;
+    l2.title = "Pontos do canal (lidos da página a cada minuto)";
   } else {
     l2.textContent = st ? STATUS_LABEL[st.status] : "Iniciando";
     const tone = st && STATUS_TONE[st.status];
     if (tone) l2.classList.add(tone);
   }
-  l2.title = statusText;
+  l2.title ||= statusText;
 
   // Linha 3: zoom e ações.
   const l3 = document.createElement("div");
@@ -1007,7 +1071,9 @@ function renderCard(acc: Account, i: number) {
   );
   const pauseBtn = button(
     icon(acc.paused ? "play" : "pause", 15),
-    acc.paused
+    acc.paused && acc.offline_pausada
+      ? "Abrir agora (o canal está offline; a página fica aberta até a próxima live acabar)"
+      : acc.paused
       ? "Acordar a conta (abre a página de novo, já logada)"
       : "Pausar a conta (fecha a página e libera a memória; o login continua salvo)",
     async () => {
@@ -1079,7 +1145,9 @@ function cpuSpan(cpu: number, texto: string) {
 
 /** Atualiza só o uso (cartões e total), sem refazer os cartões (não fecha dicas abertas). */
 function renderUsage() {
-  const all = [...usage.values()].filter((u) => accounts.some((a) => a.id === u.id && !a.paused));
+  // No Linux as lives de um site dividem os processos: o uso vem junto, como "site-twitch".
+  const sessaoDe = (a: Account) => (siteDe(a) ? `site-${siteDe(a)!.toLowerCase()}` : a.id);
+  const all = [...usage.values()].filter((u) => accounts.some((a) => (a.id === u.id || sessaoDe(a) === u.id) && !a.paused));
   const temCpu = all.every((u) => u.cpu !== null);
   const somaMem = all.reduce((s, u) => s + u.mem, 0);
   const somaCpu = all.reduce((s, u) => s + (u.cpu ?? 0), 0);
@@ -1530,6 +1598,7 @@ editForm.addEventListener("submit", async (e) => {
       reloadMemMb: Number(editMem.value),
       pauseAt: editPause.value === "on" ? `${editPauseDe.value}-${editPauseAte.value}` : "",
       economia: Number(editEconomia.value),
+      offlineFechar: editOffline.value === "fechar",
     },
   });
   if (!updated) return;
@@ -1545,6 +1614,7 @@ $<HTMLButtonElement>("edit-cancel").addEventListener("click", fecharPainel);
 
 // Sair da conta: o segundo clique (em até 4 s) confirma.
 const sairBtn = $<HTMLButtonElement>("edit-sair");
+const SAIR_TITLE = sairBtn.title;
 let sairTimer: number | undefined;
 function resetSair() {
   clearTimeout(sairTimer);
@@ -1555,7 +1625,10 @@ function resetSair() {
 sairBtn.addEventListener("click", async () => {
   if (!editing) return;
   if (!sairBtn.classList.contains("danger")) {
-    sairBtn.textContent = "Apagar o login e os dados salvos desta conta?";
+    const site = editing ? siteDe(editing) : null;
+    sairBtn.textContent = site
+      ? `Sair da ${site} em todas as lives da ${site}?`
+      : "Apagar o login e os dados salvos desta conta?";
     sairBtn.classList.add("danger");
     sairBtn.parentElement!.classList.add("confirmando");
     sairTimer = window.setTimeout(resetSair, 4000);
@@ -1571,6 +1644,15 @@ sairBtn.addEventListener("click", async () => {
 
 // A pausa programada pausou ou acordou uma conta.
 listen("accounts-changed", () => refresh());
+// Live ficou ao vivo ou offline, ou os pontos mudaram.
+listen<Live>("live-status", ({ payload }) => {
+  lives.set(payload.id, payload);
+  render();
+});
+call<Live[]>("lives_estado").then((l) => {
+  for (const x of l ?? []) lives.set(x.id, x);
+  render();
+});
 // Aba criada, renomeada, removida, trocada ou conta movida de aba.
 listen("abas-changed", async () => {
   await loadSettings();
