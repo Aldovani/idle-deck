@@ -168,12 +168,13 @@ pub fn renomear_aba(app: AppHandle, id: String, nome: String) -> Result<(), Stri
 }
 
 #[tauri::command]
-pub fn remover_aba(app: AppHandle, id: String) -> Result<(), String> {
+pub async fn remover_aba(app: AppHandle, id: String) -> Result<(), String> {
     let state = app.state::<AppState>();
-    {
+    let movidas: Vec<String> = {
         let mut settings = state.settings.lock().unwrap();
         let mut accounts = state.accounts.lock().unwrap();
         let mut abas = lista(&settings);
+        let movidas = accounts.iter().filter(|a| da_conta(&a.aba, &abas) == id).map(|a| a.id.clone()).collect();
         let mut contas = accounts.clone();
         let destino = remover(&mut abas, &mut contas, &id)?;
         state.save(&contas)?;
@@ -183,10 +184,11 @@ pub fn remover_aba(app: AppHandle, id: String) -> Result<(), String> {
         }
         settings.abas = abas;
         state.save_settings(&settings)?;
-    }
+        movidas
+    };
     mudou(&app);
     let _ = app.emit_to("toolbar", "accounts-changed", ());
-    Ok(())
+    acertar(&app, &movidas)
 }
 
 #[tauri::command]
@@ -208,7 +210,7 @@ pub fn set_aba(app: AppHandle, id: String) -> Result<(), String> {
 }
 
 #[tauri::command]
-pub fn mover_para_aba(app: AppHandle, conta: String, aba: String) -> Result<(), String> {
+pub async fn mover_para_aba(app: AppHandle, conta: String, aba: String) -> Result<(), String> {
     let state = app.state::<AppState>();
     {
         let mut settings = state.settings.lock().unwrap();
@@ -226,6 +228,41 @@ pub fn mover_para_aba(app: AppHandle, conta: String, aba: String) -> Result<(), 
         state.save(&accounts)?;
     }
     mudou(&app);
+    acertar(&app, &[conta])
+}
+
+/// O que fazer com uma conta que mudou de aba: `Some(true)` fecha (entrou num
+/// grupo desativado aberta), `Some(false)` abre (saiu do grupo que a fechou).
+fn ao_mudar_de_aba(acc: &Account, settings: &Settings) -> Option<bool> {
+    match (desativada(acc, settings), acc.paused, acc.grupo_pausada) {
+        (true, false, _) => Some(true),
+        (false, true, true) => Some(false),
+        _ => None,
+    }
+}
+
+/// Fecha ou abre as contas que mudaram de aba conforme o grupo novo.
+/// Abre páginas: não pode rodar na thread principal.
+fn acertar(app: &AppHandle, ids: &[String]) -> Result<(), String> {
+    let state = app.state::<AppState>();
+    let acoes: Vec<(String, bool)> = {
+        let settings = state.settings.lock().unwrap();
+        let accounts = state.accounts.lock().unwrap();
+        accounts
+            .iter()
+            .filter(|a| ids.contains(&a.id))
+            .filter_map(|a| ao_mudar_de_aba(a, &settings).map(|f| (a.id.clone(), f)))
+            .collect()
+    };
+    for (conta, fechar) in acoes {
+        if fechar {
+            crate::pausar(app, &conta, true, false)?;
+            crate::marcar_grupo(app, &conta, true);
+        } else {
+            crate::marcar_grupo(app, &conta, false);
+            crate::pausar(app, &conta, false, false)?;
+        }
+    }
     Ok(())
 }
 
@@ -338,6 +375,30 @@ mod tests {
         assert!(desativada(&conta("a", "y"), &s));
         assert!(!desativada(&conta("b", "x"), &s));
         assert!(!desativada(&conta("c", ""), &s)); // sem aba = primeira, que está ativa
+    }
+
+    #[test]
+    fn mudar_de_aba_segue_o_grupo() {
+        let mut abas = vec![aba("x", "Poke"), aba("y", "Lives")];
+        abas[1].desativada = true;
+        let s = Settings { abas, ..Settings::default() };
+        // Aberta entrando num grupo desativado: fecha.
+        assert_eq!(ao_mudar_de_aba(&conta("a", "y"), &s), Some(true));
+        // Fechada pelo grupo saindo dele: abre.
+        let mut c = conta("b", "x");
+        c.paused = true;
+        c.grupo_pausada = true;
+        assert_eq!(ao_mudar_de_aba(&c, &s), Some(false));
+        // Pausada na mão: fica como está, em qualquer aba.
+        c.grupo_pausada = false;
+        assert_eq!(ao_mudar_de_aba(&c, &s), None);
+        c.aba = "y".into();
+        assert_eq!(ao_mudar_de_aba(&c, &s), None);
+        // Fechada pelo grupo indo para outro grupo desativado: continua fechada.
+        c.grupo_pausada = true;
+        assert_eq!(ao_mudar_de_aba(&c, &s), None);
+        // Aberta numa aba ativa: nada.
+        assert_eq!(ao_mudar_de_aba(&conta("d", "x"), &s), None);
     }
 
     #[test]
