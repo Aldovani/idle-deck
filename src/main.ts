@@ -76,7 +76,7 @@ type Account = {
   /** Pausada por um horário (da conta ou do grupo). */
   auto_paused: boolean;
 };
-/** Ao vivo ou offline (null: ainda não conferiu) e pontos do canal (Twitch). */
+/** Ao vivo ou offline (null: ainda não conferiu) e pontos do canal. */
 type Live = { id: string; site: "Twitch" | "Kick"; ao_vivo: boolean | null; pontos: string };
 type Aba = { id: string; nome: string; desativada?: boolean; /** "" ou "23:00-07:00". */ pause_at?: string };
 type Settings = {

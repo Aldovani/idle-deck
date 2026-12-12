@@ -10,7 +10,7 @@ Navegador multi-conta para jogos idle, para Linux, Windows e macOS (Tauri 2).
 - **Lives da Twitch e da Kick** (para ganhar os pontos do canal assistindo): no **+ Conta**, escolha **Twitch** ou **Kick** e digite só o nome do canal (colar o link inteiro também serve, e colar um link de live no campo do jogo troca o tipo sozinho).
   - **Login único**: todas as lives da Twitch usam o mesmo login, e as da Kick outro. Entrou numa, vale para todas (os jogos continuam com uma sessão por conta). "Sair da conta" numa live sai do site em todas as lives dele.
   - O vídeo começa na **menor qualidade** (160p), que gasta bem menos CPU; dá para trocar no player.
-  - O cartão mostra **ao vivo** ou **offline** (conferido a cada 2 minutos, sem abrir a página) e, na Twitch, o saldo de pontos do canal.
+  - O cartão mostra **ao vivo** ou **offline** (conferido a cada 2 minutos, sem abrir a página) e o saldo de pontos do canal (na Kick, só logado e se o canal tiver pontos ligados).
   - No ⚙ da live, "Quando o canal estiver offline": **fechar a página e abrir quando a live começar** (padrão; não gasta memória nem CPU) ou **manter a página aberta**. Abrir na mão um canal offline vale até a próxima live acabar.
   - O baú de bônus da Twitch não é clicado sozinho.
 - **Barra lateral recolhível**: o botão no canto de cima recolhe a barra lateral num trilho fino, só com o número e o status de cada conta (clique para expandir).
@@ -30,7 +30,7 @@ Navegador multi-conta para jogos idle, para Linux, Windows e macOS (Tauri 2).
 - **Notificações**: aviso do sistema quando uma conta fica mais de 2 minutos fora do ar, quando volta, e quando cai 3 vezes em 10 minutos. Clicar no aviso abre a janela com aquela conta expandida. O sino 🔔 na barra de baixo abre as opções de avisos.
 - **Avisos no celular**: no 🔔, cole um link do **ntfy**, **Discord** (webhook do canal), **Telegram** (bot) ou Slack, e os mesmos avisos chegam no celular, mesmo com as notificações do computador desligadas. O botão **Testar** manda uma mensagem na hora; o painel explica como pegar cada link.
 - **Aviso de live**: quando uma live da Twitch ou da Kick começa, chega "🔴 Gaules está ao vivo" no computador (se as notificações estiverem ligadas) e no celular (se houver link), dizendo se a página abriu sozinha. Só avisa quando o app viu o canal offline antes, então abrir o app com a live já no ar não avisa. Dá para desligar no 🔔, em "Lives".
-- **Resumo diário no celular**: no 🔔, escolha um horário e todo dia chega uma mensagem com como cada conta passou as últimas 24 h (ex.: `🟡 Conta 2: 99,3% no ar, 3 quedas (a maior: 7 min, sem conexão)`) e como está agora. Nas lives da Twitch, vem também quanto o canal rendeu de pontos no dia (ex.: `≈ +2,9 mil pontos (saldo 15,2 mil)`; acima de mil a Twitch arredonda o saldo, então o número é aproximado, e gastar pontos não desconta). Manda uma vez por dia; se o app estava fechado no horário, manda ao abrir. "Mandar um agora" mostra como fica.
+- **Resumo diário no celular**: no 🔔, escolha um horário e todo dia chega uma mensagem com como cada conta passou as últimas 24 h (ex.: `🟡 Conta 2: 99,3% no ar, 3 quedas (a maior: 7 min, sem conexão)`) e como está agora. Nas lives, vem também quanto o canal rendeu de pontos no dia (ex.: `≈ +2,9 mil pontos (saldo 15,2 mil)`; acima de mil a Twitch arredonda o saldo, então o número é aproximado; a Kick dá o número exato; gastar pontos não desconta). Manda uma vez por dia; se o app estava fechado no horário, manda ao abrir. "Mandar um agora" mostra como fica.
 - **Recarga programada**: cada conta pode recarregar sozinha a cada 1–24 horas (botão ⚙ da conta), para o jogo não ficar lento depois de muitas horas aberto. O ⚙ abre um painel à direita com as opções da conta (nome, recargas, retomada, pausa programada).
 - **Bandeja do sistema**: fechar a janela deixa o app rodando na bandeja (as contas continuam ativas). O menu lista cada conta com o status (🟢 no ar, 🟡 tentando voltar sozinha, 🔴 precisa de você, ⏸ pausada), e clicar numa conta abre a janela com ela expandida. Em **Grupos**, cada aba aparece marcada se está ativa: clicar desativa ou ativa o grupo sem abrir a janela. Também tem: mostrar, recarregar todas as contas, abrir com o sistema, exportar/importar, sair. A dica do ícone resume quantas contas estão no ar (onde o sistema mostra dicas na bandeja).
 - **Abrir com o sistema**: opção nas configurações (⚙ no alto) e no menu da bandeja. Ao iniciar com o sistema, o app vai direto para a bandeja.
@@ -140,7 +140,7 @@ Remover uma conta pelo app apaga também a sessão dela.
 | `src-tauri/src/monitor.rs` | Saúde das contas e notificações (fora do ar, voltou, queda repetida, precisa de você) |
 | `src-tauri/src/disponibilidade.rs` | Tempo no ar de cada conta, hora a hora, nos últimos 7 dias |
 | `src-tauri/src/resumo.rs` | Resumo diário das contas no celular |
-| `src-tauri/src/pontos.rs` | Pontos de canal da Twitch nas últimas 24 h, para o resumo (com testes) |
+| `src-tauri/src/pontos.rs` | Pontos de canal (Twitch e Kick) nas últimas 24 h, para o resumo (com testes) |
 | `src-tauri/src/celular.rs` | Avisos no celular (ntfy, Discord, Telegram, Slack) |
 | `src-tauri/src/jogo.rs`, `jogos.js` | Estado dentro do jogo em sites conhecidos (pokeidle.io): sem conexão, conta tomada, login (com testes) |
 | `src-tauri/src/schedule.rs` | Recarga programada por conta |
