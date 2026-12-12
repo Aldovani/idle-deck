@@ -18,6 +18,7 @@ import {
   Cpu,
   Download,
   Ellipsis,
+  ExternalLink,
   Focus,
   Gamepad2,
   House,
@@ -154,6 +155,7 @@ const ICONS = {
   cpu: Cpu,
   download: Download,
   ellipsis: Ellipsis,
+  "external-link": ExternalLink,
   focus: Focus,
   "gamepad-2": Gamepad2,
   house: House,
@@ -660,6 +662,7 @@ const contaAcoes = $<HTMLDivElement>("conta-acoes");
 const contaInicio = $<HTMLButtonElement>("conta-inicio");
 const contaRecarregar = $<HTMLButtonElement>("conta-recarregar");
 const contaSom = $<HTMLButtonElement>("conta-som");
+const contaJanela = $<HTMLButtonElement>("conta-janela");
 const contaZoomLinha = $<HTMLDivElement>("conta-zoom-linha");
 const contaZoom = $<HTMLSpanElement>("conta-zoom");
 const contaUso = $<HTMLElement>("conta-uso");
@@ -676,6 +679,11 @@ const contaHistQtd = $<HTMLSpanElement>("conta-hist-qtd");
 const contaFoco = $<HTMLButtonElement>("conta-foco");
 const contaDesligar = $<HTMLButtonElement>("conta-desligar");
 const contaMais = $<HTMLButtonElement>("conta-mais");
+
+/** Contas numa janela própria ("pop out"; ver `soltas.rs`). */
+let soltas = new Set<string>();
+/** Leva a conta para uma janela própria (ou traz a janela dela para a frente). */
+const soltar = (id: string) => call("soltar_conta", { id });
 
 /** Últimas leituras de uso de cada conta (uma a cada 5 s: 12 = o último minuto). */
 const usoHist = new Map<string, Usage[]>();
@@ -821,13 +829,20 @@ function renderConta() {
     chips.push(c);
   }
   if (live?.pontos) chips.push(chip("radio", `${live.pontos} pontos`, "Pontos do canal"));
+  if (soltas.has(acc.id)) chips.push(chip("external-link", "em janela própria", "Feche a janela dela para trazer de volta"));
   if (acc.reload_hours && !acc.paused) chips.push(chip("rotate-cw", `recarrega a cada ${acc.reload_hours} h`));
   if (acc.pause_at) chips.push(chip("moon", `dorme ${acc.pause_at.replace("-", "–")}`));
   contaChips.replaceChildren(...chips);
   contaChips.hidden = chips.length === 0;
 
   contaAcoes.classList.toggle("desligada", acc.paused);
-  for (const b of [contaInicio, contaRecarregar, contaSom]) b.disabled = acc.paused;
+  for (const b of [contaInicio, contaRecarregar, contaSom, contaJanela]) b.disabled = acc.paused;
+  const solta = soltas.has(acc.id);
+  contaJanela.replaceChildren(icon("external-link", 16), solta ? "Trazer" : "Janela");
+  contaJanela.title = solta
+    ? "Está numa janela própria: clique para trazer de volta para cá"
+    : "Abrir numa janela própria (o jogo continua de onde está, sem recarregar)";
+  contaJanela.classList.toggle("ativo", solta);
   contaSom.replaceChildren(icon(acc.muted ? "volume-x" : "volume-2", 16), "Som");
   contaSom.title = acc.muted ? "Sem som: clique para ativar" : "Com som: clique para silenciar";
   contaSom.classList.toggle("ativo", !acc.muted);
@@ -870,8 +885,15 @@ function renderConta() {
   }
 
   const emFoco = focused === acc.id;
-  contaFoco.replaceChildren(icon(emFoco ? "layout-grid" : "focus", 15), emFoco ? "Sair do foco" : "Foco");
-  contaFoco.title = emFoco ? `Voltar para as outras contas (${MOD}+0)` : "Expandir a conta na janela (as outras continuam rodando)";
+  contaFoco.replaceChildren(
+    icon(solta ? "external-link" : emFoco ? "layout-grid" : "focus", 15),
+    solta ? "Mostrar janela" : emFoco ? "Sair do foco" : "Foco",
+  );
+  contaFoco.title = solta
+    ? "Traz a janela da conta para a frente"
+    : emFoco
+      ? `Voltar para as outras contas (${MOD}+0)`
+      : "Expandir a conta na janela (as outras continuam rodando)";
   contaFoco.disabled = acc.paused;
   const rodape = contaFoco.parentElement!;
   rodape.classList.toggle("removendo", removendoNoPainel);
@@ -970,7 +992,22 @@ contaAuto.addEventListener("change", async () => {
   await refresh();
 });
 contaFoco.addEventListener("click", () => {
-  if (selecionada) setFocus(focused === selecionada ? null : selecionada);
+  if (!selecionada) return;
+  if (soltas.has(selecionada)) soltar(selecionada);
+  else setFocus(focused === selecionada ? null : selecionada);
+});
+contaJanela.addEventListener("click", () => {
+  if (!selecionada) return;
+  if (soltas.has(selecionada)) call("juntar_conta", { id: selecionada });
+  else soltar(selecionada);
+});
+listen<string[]>("soltas-changed", ({ payload }) => {
+  soltas = new Set(payload);
+  render();
+});
+call<string[]>("contas_soltas").then((l) => {
+  soltas = new Set(l ?? []);
+  render();
 });
 contaDesligar.addEventListener("click", async () => {
   const acc = accounts.find((a) => a.id === selecionada);
@@ -1622,6 +1659,13 @@ function renderCard(acc: Account, i: number) {
         : "");
 
   l1.append(num, dot, name);
+  if (soltas.has(acc.id)) {
+    const s = document.createElement("span");
+    s.className = "solta";
+    s.title = "Numa janela própria (feche a janela dela para trazer de volta)";
+    s.append(icon("external-link", 12));
+    l1.append(s);
+  }
   const live = lives.get(acc.id);
   const aoVivo = live?.ao_vivo ?? null;
   if (aoVivo !== null) {
@@ -1937,7 +1981,7 @@ function modoAtual(): Modo | null {
 }
 
 function contaParaFoco(daAba: Account[]): Account | undefined {
-  const abertas = daAba.filter((a) => !a.paused);
+  const abertas = daAba.filter((a) => !a.paused && !soltas.has(a.id));
   return abertas.find((a) => a.id === ultimoFoco) ?? abertas[0];
 }
 

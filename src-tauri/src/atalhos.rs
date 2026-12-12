@@ -51,6 +51,14 @@ pub fn from_url(url: &Url) -> Option<Option<Atalho>> {
 
 /// Expande uma conta (ou volta para a grade) e avisa a barra.
 pub fn set_focus(app: &AppHandle, id: Option<String>) {
+    // Conta numa janela própria: traz a janela dela para a frente.
+    if let Some(id) = id.as_deref().filter(|id| app.state::<crate::soltas::Soltas>().contem(id)) {
+        let (app, id) = (app.clone(), id.to_string());
+        tauri::async_runtime::spawn(async move {
+            let _ = crate::soltas::soltar_conta(app, id).await;
+        });
+        return;
+    }
     *app.state::<AppState>().focused.lock().unwrap() = id.clone();
     relayout(app);
     // O teclado vai junto para a conta expandida (senão fica na conta que sumiu

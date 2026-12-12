@@ -39,6 +39,7 @@ mod pontos;
 mod resumo;
 mod retomar;
 mod schedule;
+mod soltas;
 mod transferir;
 mod tray;
 #[cfg(target_os = "linux")]
@@ -527,11 +528,19 @@ pub(crate) fn respawn_account(app: &AppHandle, id: &str) {
     if let Err(e) = spawn_account(app, &window, &acc) {
         eprintln!("[idle-deck] falha ao recriar conta {}: {e}", acc.name);
     }
+    soltas::depois_de_recriar(app, id);
     relayout(app);
 }
 
+/// Contas numa janela própria (ver `soltas.rs`).
+fn state_soltas(app: &AppHandle) -> Vec<String> {
+    app.try_state::<soltas::Soltas>()
+        .map(|s| s.contas())
+        .unwrap_or_default()
+}
+
 /// Reposiciona a barra e as contas de acordo com o tamanho atual da janela.
-fn relayout(app: &AppHandle) {
+pub(crate) fn relayout(app: &AppHandle) {
     let Some(window) = app.get_window("main") else { return };
     let state = app.state::<AppState>();
     let area = *state.area.lock().unwrap();
@@ -547,8 +556,13 @@ fn relayout(app: &AppHandle) {
         let settings = state.settings.lock().unwrap();
         let accounts = state.accounts.lock().unwrap();
         let chosen = layout::Layout::parse(&settings.layout).unwrap_or(layout::Layout::Auto);
-        // Na tela: só as contas da aba aberta. Pausadas não têm página.
-        let visiveis: Vec<bool> = accounts.iter().map(|a| !a.paused && abas::na_ativa(a, &settings)).collect();
+        // Na tela: só as contas da aba aberta. Pausadas não têm página; as que
+        // estão numa janela própria não entram na grade.
+        let soltas = state_soltas(app);
+        let visiveis: Vec<bool> = accounts
+            .iter()
+            .map(|a| !a.paused && abas::na_ativa(a, &settings) && !soltas.contains(&a.id))
+            .collect();
         (chosen, visiveis)
     };
     let accounts = state.accounts.lock().unwrap().clone();
@@ -572,9 +586,10 @@ fn relayout(app: &AppHandle) {
         let _ = wv.set_size(LogicalSize::new(1.0, 1.0));
     };
 
+    let soltas = state_soltas(app);
     let focused = focused.filter(|f| accounts.iter().zip(&visiveis).any(|(a, v)| &a.id == f && *v));
     if let Some(focused) = focused {
-        for acc in &accounts {
+        for acc in accounts.iter().filter(|a| !soltas.contains(&a.id)) {
             let Some(wv) = app.get_webview(&webview_label(&acc.id)) else { continue };
             if acc.id == focused {
                 let _ = wv.set_position(LogicalPosition::new(x0, y0));
@@ -589,6 +604,9 @@ fn relayout(app: &AppHandle) {
     let na_tela = visiveis.iter().filter(|v| **v).count();
     let mut cells = layout::cells(chosen, na_tela, area_w, area_h, GAP).into_iter();
     for (acc, visivel) in accounts.iter().zip(&visiveis) {
+        if soltas.contains(&acc.id) {
+            continue; // a janela própria cuida do tamanho
+        }
         let Some(wv) = app.get_webview(&webview_label(&acc.id)) else { continue };
         match if *visivel { cells.next() } else { None } {
             Some(cell) => {
@@ -714,6 +732,7 @@ fn remove_account(app: AppHandle, id: String) -> Result<(), String> {
     if let Some(wv) = app.get_webview(&webview_label(&id)) {
         let _ = wv.close();
     }
+    soltas::esquecer(&app, &id);
     {
         let mut focused = state.focused.lock().unwrap();
         if focused.as_deref() == Some(id.as_str()) {
@@ -1105,6 +1124,7 @@ pub(crate) fn pausar(app: &AppHandle, id: &str, paused: bool, auto: bool) -> Res
         if let Some(wv) = app.get_webview(&label) {
             let _ = wv.close();
         }
+        soltas::esquecer(&app, &id);
         app.state::<Monitor>().forget(&id);
         app.state::<Jogo>().forget(&id);
         app.state::<Scheduler>().forget(&id);
@@ -1249,6 +1269,9 @@ pub fn run() {
             remove_account,
             reload_account,
             inicio_conta,
+            soltas::soltar_conta,
+            soltas::juntar_conta,
+            soltas::contas_soltas,
             reload_all_accounts,
             set_all_muted,
             shortcut,
@@ -1322,6 +1345,7 @@ pub fn run() {
             app.manage(Jogo::default());
             jogo::start(app.handle().clone());
             app.manage(lives::Lives::default());
+            app.manage(soltas::Soltas::default());
             lives::start(app.handle().clone());
             #[cfg(target_os = "linux")]
             uso::start(app.handle().clone(), sessions_dir.clone());
