@@ -599,6 +599,7 @@
           <button type="button" class="icone" data-modo="destaque"><i data-icon="panel-right"></i></button>
           <button type="button" class="icone" data-modo="foco"><i data-icon="app-window"></i></button>
         </div>
+        <span class="resumo-contas" id="resumo-contas"></span>
       </div>
       <div class="direita">
         <span class="total" id="total" hidden>
@@ -613,8 +614,12 @@
         <button type="button" id="atalhos-btn" class="icone" title="Atalhos de teclado"><i data-icon="keyboard" data-size="16"></i></button>
         <button type="button" id="update-btn" class="update" hidden></button>
         <button type="button" id="notify-btn" class="icone"></button>
+        <span class="versao" id="versao"></span>
       </div>
     </footer>
+
+    <!-- Moldura e cabeçalho de cada conta na tela (a página fica dentro, desenhada por cima). -->
+    <div class="celulas" id="celulas"></div>
 
     <!-- Erros: por cima da barra de baixo (nunca sobre as contas). -->
     <p class="error" id="error" hidden></p>

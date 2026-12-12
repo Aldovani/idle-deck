@@ -52,6 +52,7 @@ import {
   Upload,
   User,
   Volume2,
+  WifiOff,
   VolumeX,
   X,
 } from "lucide";
@@ -189,6 +190,7 @@ const ICONS = {
   upload: Upload,
   user: User,
   "volume-2": Volume2,
+  "wifi-off": WifiOff,
   "volume-x": VolumeX,
   x: X,
 };
@@ -237,6 +239,7 @@ const editOfflineField = $<HTMLDivElement>("edit-offline-field");
 const editRetakeField = $<HTMLDivElement>("edit-retake-field");
 const configForm = $<HTMLFormElement>("config-form");
 const contasQtd = $<HTMLSpanElement>("contas-qtd");
+const resumoContas = $<HTMLSpanElement>("resumo-contas");
 const form = $<HTMLFormElement>("add-form");
 const nameInput = $<HTMLInputElement>("add-name");
 const urlInput = $<HTMLInputElement>("add-url");
@@ -1359,6 +1362,161 @@ regrasAplicar.addEventListener("click", async () => {
   fecharRegras();
 });
 
+// ------------------------------------------------------------ cabeçalho e aviso de cada conta na tela
+
+/** Onde cada conta está na janela (o Rust manda a cada arrumação). */
+type Celula = { id: string; x: number; y: number; w: number; h: number; aviso: boolean };
+let celulas: Celula[] = [];
+const celulasEl = $<HTMLDivElement>("celulas");
+
+listen<Celula[]>("celulas", ({ payload }) => {
+  celulas = payload;
+  renderCelulas();
+});
+call<Celula[]>("list_celulas").then((c) => {
+  celulas = c ?? [];
+  renderCelulas();
+});
+
+/** Texto de baixo do aviso, tirado do detalhe do status. */
+function avisoTexto(st: StatusEvent | undefined): string {
+  const d = st?.detail ?? "";
+  if (st?.status === "taken") {
+    if (d.includes("retomando")) return "Retomando a conta aqui…";
+    const volta = /volta sozinha (.+)$/.exec(d);
+    return volta ? `Volta sozinha ${volta[1]}` : "Fica parada até você retomar";
+  }
+  const em = /nova tentativa em (\d+)\s*s/.exec(d);
+  if (em) return `Nova tentativa em ${em[1]} s`;
+  if (d.includes("recarregando")) return d.charAt(0).toUpperCase() + d.slice(1);
+  return "O app tenta de novo sozinho";
+}
+
+function renderAviso(acc: Account, st: StatusEvent | undefined) {
+  const tomada = st?.status === "taken";
+  const box = document.createElement("div");
+  box.className = "aviso-conta";
+  const ic = document.createElement("span");
+  ic.className = "ic " + (tomada ? "bad" : "warn");
+  ic.append(icon(tomada ? "triangle-alert" : "wifi-off", 20));
+  const tit = document.createElement("strong");
+  tit.textContent = tomada ? "Aberta em outro lugar" : "Sem conexão";
+  const sub = document.createElement("span");
+  sub.textContent = avisoTexto(st);
+  sub.title = st?.detail ?? "";
+  const acoes = document.createElement("div");
+  acoes.className = "acoes-aviso";
+  const rotulo = document.createDocumentFragment();
+  rotulo.append(icon("rotate-cw", 14), tomada ? "Retomar agora" : "Tentar agora");
+  acoes.append(
+    button(
+      rotulo,
+      tomada ? "Recarrega a página: o jogo entra de novo neste aparelho" : "Recarrega a página agora",
+      () => call("reload_account", { id: acc.id }),
+      "principal",
+    ),
+    button("Mostrar a página", "Mostra a página do jogo mesmo assim (até o status mudar)", () =>
+      call("mostrar_pagina", { id: acc.id }),
+    ),
+  );
+  box.append(ic, tit, sub, acoes);
+  if (tomada) {
+    const nota = document.createElement("span");
+    nota.className = "nota";
+    nota.textContent = "Retomar derruba o outro aparelho";
+    box.append(nota);
+  }
+  return box;
+}
+
+function renderCabecalho(acc: Account, cel: Celula) {
+  const st = statuses.get(acc.id);
+  const cab = document.createElement("div");
+  cab.className = "cab";
+  const dot = document.createElement("span");
+  dot.className = "dot " + (st?.status ?? "");
+  const nome = document.createElement("span");
+  nome.className = "nome";
+  nome.textContent = acc.name;
+  nome.title = `${acc.url}\nClique para ver os detalhes; dois cliques para expandir`;
+  nome.addEventListener("click", () => cliqueNaConta(acc));
+  cab.append(dot, nome);
+  if (acc.reload_hours) {
+    const t = document.createElement("span");
+    t.className = "chip-cab";
+    t.append(icon("clock", 11), `${acc.reload_hours} h`);
+    t.title = `Recarrega a cada ${acc.reload_hours} ${acc.reload_hours === 1 ? "hora" : "horas"}`;
+    cab.append(t);
+  }
+  const live = lives.get(acc.id);
+  if (live?.ao_vivo !== undefined && live.ao_vivo !== null) {
+    const selo = document.createElement("span");
+    selo.className = "selo-live" + (live.ao_vivo ? " ao-vivo" : "");
+    selo.textContent = live.ao_vivo ? "ao vivo" : "offline";
+    cab.append(selo);
+  }
+  if (st && st.status !== "ok") {
+    const t = document.createElement("span");
+    t.className = "status-cab " + (STATUS_TONE[st.status] ?? "");
+    t.textContent = STATUS_LABEL[st.status];
+    t.title = st.detail ? `${STATUS_LABEL[st.status]}: ${st.detail}` : STATUS_LABEL[st.status];
+    cab.append(t);
+  }
+  const esp = document.createElement("span");
+  esp.className = "esp";
+  cab.append(esp);
+
+  const zoom = document.createElement("span");
+  zoom.className = "zoom";
+  zoom.append(...zoomControles(acc));
+  const mute = button(icon(acc.muted ? "volume-x" : "volume-2", 14), acc.muted ? "Ativar som" : "Silenciar", async () => {
+    if ((await call("set_muted", { id: acc.id, muted: !acc.muted })) !== undefined) {
+      acc.muted = !acc.muted;
+      render();
+    }
+  });
+  mute.className = "icone" + (acc.muted ? " ativo" : "");
+  const recarregar = button(icon("rotate-cw", 13), "Recarregar (F5 com o foco na conta)", () =>
+    call("reload_account", { id: acc.id }),
+  );
+  recarregar.className = "icone";
+  const pausar = button(icon("pause", 13), "Pausar a conta (fecha a página e libera a memória)", async () => {
+    if ((await call("set_paused", { id: acc.id, paused: true })) !== undefined) {
+      acc.paused = true;
+      if (focused === acc.id) focused = null;
+      render();
+    }
+  });
+  pausar.className = "icone";
+  cab.append(zoom, mute, recarregar, pausar);
+  // Célula estreita: só o essencial.
+  cab.classList.toggle("estreita", cel.w < 380);
+  cab.classList.toggle("minima", cel.w < 240);
+  return cab;
+}
+
+function renderCelulas() {
+  celulasEl.replaceChildren(
+    ...celulas.flatMap((cel) => {
+      const acc = accounts.find((a) => a.id === cel.id);
+      if (!acc || acc.paused) return [];
+      const st = statuses.get(acc.id);
+      const m = document.createElement("div");
+      m.className =
+        "moldura" +
+        (selecionada === acc.id || (painel === "edit" && editing?.id === acc.id) ? " selecionada" : "") +
+        (st && STATUS_TONE[st.status] === "bad" ? " ruim" : "");
+      m.style.left = `${cel.x}px`;
+      m.style.top = `${cel.y}px`;
+      m.style.width = `${cel.w}px`;
+      m.style.height = `${cel.h}px`;
+      m.append(renderCabecalho(acc, cel));
+      if (cel.aviso) m.append(renderAviso(acc, st));
+      return [m];
+    }),
+  );
+}
+
 // ------------------------------------------------------------ arrastar cartões
 
 /** Cartão sendo arrastado para mudar a ordem das contas. */
@@ -1471,6 +1629,7 @@ function render() {
     painelEl.hidden = painel === null;
   }
   contaPainel.hidden = painel !== "conta";
+  renderCelulas();
   if (regrasAberta) renderRegras();
   if (painel === "conta") renderConta();
   if (editing) editTitle.textContent = `Editar “${editing.name}”`;
@@ -1483,7 +1642,11 @@ function render() {
   const n = accounts.length;
   const daAba = contasDaAba();
   const nAba = daAba.length;
-  contasQtd.textContent = nAba ? String(nAba) : "nenhuma";
+  const abertasAba = daAba.filter((a) => !a.paused).length;
+  contasQtd.textContent = !nAba ? "nenhuma" : abertasAba < nAba ? `${abertasAba} de ${nAba} abertas` : String(nAba);
+  const abertas = accounts.filter((a) => !a.paused).length;
+  resumoContas.textContent = n ? `${n} ${n === 1 ? "conta" : "contas"} · ${abertas} ${abertas === 1 ? "aberta" : "abertas"}` : "";
+  resumoContas.title = "Em todas as abas";
   regrasEl.hidden = !regrasAberta;
   regrasBtn.hidden = n === 0;
   regrasBtn.classList.toggle("ativo", regrasAberta);
@@ -2351,7 +2514,9 @@ configAutostart.addEventListener("change", async () => {
 });
 
 call<string>("versao").then((v) => {
-  if (v) $<HTMLSpanElement>("config-versao").textContent = `Versão ${v}`;
+  if (!v) return;
+  $<HTMLSpanElement>("config-versao").textContent = `Versão ${v}`;
+  $<HTMLSpanElement>("versao").textContent = `v${v}`;
 });
 
 configAtualizar.addEventListener("click", async () => {

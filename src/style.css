@@ -1135,3 +1135,85 @@ button.update:disabled:hover { background: var(--accent-soft); }
 .barra .regras-btn { height: 30px; padding: 0 10px; gap: 6px; color: var(--text-secondary); font-weight: 500; }
 .barra .regras-btn:hover { color: var(--text-primary); }
 .barra .regras-btn.ativo { background: var(--accent-soft); color: var(--accent); }
+
+/* ------------------------------------------------------------ moldura e cabeçalho de cada conta */
+
+/* A página da conta é desenhada por cima, dentro da moldura e abaixo do cabeçalho
+   (32 px; ver CABECALHO e MOLDURA no lib.rs). */
+.celulas { position: fixed; inset: 0; pointer-events: none; z-index: 1; }
+.moldura {
+  position: absolute;
+  display: flex;
+  flex-direction: column;
+  background: var(--bg-panel);
+  border: 1px solid var(--border-default);
+  border-radius: 9px;
+  overflow: hidden;
+  pointer-events: auto;
+}
+.moldura.selecionada { border-color: var(--accent); box-shadow: 0 0 0 1px color-mix(in srgb, var(--accent) 35%, transparent); }
+.moldura.ruim:not(.selecionada) { border-color: var(--bad-border); }
+.cab {
+  flex: none;
+  height: 31px;
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  padding: 0 5px 0 10px;
+  font-size: 12.5px;
+  min-width: 0;
+  white-space: nowrap;
+}
+.cab .dot { width: 7px; height: 7px; box-shadow: none; }
+.cab .nome { font-weight: 600; cursor: pointer; overflow: hidden; text-overflow: ellipsis; min-width: 24px; }
+.cab .nome:hover { text-decoration: underline; text-underline-offset: 3px; }
+.chip-cab {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  height: 18px;
+  padding: 0 6px;
+  border-radius: 5px;
+  background: var(--bg-raised);
+  border: 1px solid var(--border-default);
+  font-size: 10.5px;
+  color: var(--text-tertiary);
+  flex: none;
+}
+.status-cab { font-size: 12px; color: var(--text-secondary); overflow: hidden; text-overflow: ellipsis; min-width: 0; }
+.status-cab.bad { color: var(--bad); }
+.status-cab.warn { color: var(--warn); }
+.cab .esp { flex: 1; min-width: 4px; }
+.cab .zoom { flex: none; }
+.cab button.icone { width: 26px; height: 24px; padding: 0; flex: none; color: var(--text-secondary); border-radius: 6px; }
+.cab button.icone:hover { color: var(--text-primary); }
+.cab button.icone.ativo { color: var(--accent); }
+.cab.estreita .zoom, .cab.estreita .status-cab, .cab.estreita .chip-cab, .cab.estreita .selo-live { display: none; }
+.cab.minima button.icone:not(:last-child) { display: none; }
+
+.aviso-conta {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  padding: 16px;
+  text-align: center;
+  background: var(--bg-base);
+  border-top: 1px solid var(--border-subtle);
+  min-height: 0;
+}
+.aviso-conta .ic { display: grid; place-items: center; width: 44px; height: 44px; border-radius: 50%; margin-bottom: 6px; }
+.aviso-conta .ic.bad { color: var(--bad); background: var(--bad-soft); }
+.aviso-conta .ic.warn { color: var(--warn); background: var(--warn-soft); }
+.aviso-conta strong { font-size: 15px; }
+.aviso-conta > span { color: var(--text-secondary); font-size: 12.5px; }
+.acoes-aviso { display: flex; flex-wrap: wrap; justify-content: center; gap: 8px; margin-top: 10px; }
+.acoes-aviso button { height: 32px; padding: 0 12px; }
+.acoes-aviso .principal { background: var(--bg-raised); border: 1px solid var(--border-strong); font-weight: 500; }
+.acoes-aviso button:not(.principal) { color: var(--text-secondary); }
+.aviso-conta .nota { margin-top: 6px; font-size: 11px; color: var(--text-tertiary); }
+
+.resumo-contas { margin-left: 8px; font-size: 12px; color: var(--text-tertiary); white-space: nowrap; }
+.versao { margin-left: 6px; font-size: 11px; color: var(--text-tertiary); font-variant-numeric: tabular-nums; }
