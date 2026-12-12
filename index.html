@@ -94,6 +94,102 @@
           dela e arraste o cartão até esta aba lá em cima.
         </p>
       </section>
+
+      <!-- Regras das contas: ocupa a área das contas (as páginas saem da frente e continuam rodando). -->
+      <section class="regras" id="regras" hidden>
+        <header class="regras-cab">
+          <div>
+            <h1>Regras das contas</h1>
+            <p>Escolha quando recarregar, quanto gastar e quando parar, e aplique em várias contas de uma vez.</p>
+          </div>
+          <div class="regras-botoes">
+            <button type="button" id="regras-cancelar">Cancelar</button>
+            <button type="button" class="primary" id="regras-aplicar"></button>
+          </div>
+        </header>
+
+        <div class="regras-cards">
+          <div class="regra-card">
+            <div class="regra-cab">
+              <span class="ic"><i data-icon="rotate-cw"></i></span>
+              <div><strong>Quando recarregar</strong><span>Para o jogo não ficar lento nem acumular memória</span></div>
+            </div>
+            <label class="check"><input type="checkbox" id="r-reload-on" />Recarga programada</label>
+            <select id="r-reload"></select>
+            <label class="check"><input type="checkbox" id="r-mem-on" />Limite de memória</label>
+            <select id="r-mem"></select>
+            <p class="nota">Depois de 15 s acima, no máximo 1 vez a cada 10 min</p>
+          </div>
+
+          <div class="regra-card">
+            <div class="regra-cab">
+              <span class="ic"><i data-icon="cpu"></i></span>
+              <div><strong>Consumo</strong><span>O que cada conta gasta quando não está à vista</span></div>
+            </div>
+            <label class="check"><input type="checkbox" id="r-economia-on" />Fora de vista</label>
+            <select id="r-economia"></select>
+            <p class="nota">Mudar recarrega a conta. Confira se o jogo continua avançando.</p>
+            <div class="regras-agora" id="regras-agora" hidden>
+              <span class="rot">Agora</span>
+              <strong id="regras-agora-total"></strong>
+              <span class="dim" id="regras-agora-det"></span>
+            </div>
+          </div>
+
+          <div class="regra-card">
+            <div class="regra-cab">
+              <span class="ic"><i data-icon="moon"></i></span>
+              <div><strong>Quando parar</strong><span>Dormir num horário e o que fazer se tomarem a conta</span></div>
+            </div>
+            <label class="check"><input type="checkbox" id="r-pausa-on" />Pausa programada</label>
+            <div class="linha">
+              <select id="r-pausa">
+                <option value="">desligada</option>
+                <option value="on">dormir das</option>
+              </select>
+              <span class="pause-times" id="r-pausa-times" hidden>
+                <input type="time" id="r-pausa-de" value="23:00" />
+                <span class="as">às</span>
+                <input type="time" id="r-pausa-ate" value="07:00" />
+              </span>
+            </div>
+            <p class="nota">Fecha a página e libera a memória; acorda sozinha no fim. Se já estiver no horário, dorme em até 20 s.</p>
+            <label class="check"><input type="checkbox" id="r-retake-on" />Se for aberta em outro lugar</label>
+            <div class="linha">
+              <select id="r-retake"></select>
+              <input type="time" id="r-retake-at" value="07:00" hidden />
+            </div>
+            <p class="nota">Não vale para as lives (o login é do site).</p>
+          </div>
+        </div>
+
+        <div class="regras-tit">
+          <h2>Por conta</h2>
+          <span>Prévia do que muda. Desmarque as contas que devem ficar como estão.</span>
+        </div>
+        <div class="regras-tabela">
+          <table>
+            <thead>
+              <tr>
+                <th class="sel"><input type="checkbox" id="regras-todas" title="Marcar ou desmarcar todas" /></th>
+                <th>Conta</th>
+                <th>Recarga</th>
+                <th>Limite de memória</th>
+                <th>Fora de vista</th>
+                <th>Pausa programada</th>
+                <th>Se for tomada</th>
+              </tr>
+            </thead>
+            <tbody id="regras-linhas"></tbody>
+          </table>
+          <div class="regras-resumo" id="regras-resumo"></div>
+        </div>
+
+        <p class="regras-sempre">
+          <i data-icon="check"></i>
+          <span><strong>Sempre ligado, em todas as contas:</strong> sem rede, tenta de novo em 5 s, 10 s, 20 s… até 2 min · página caiu, recarrega em 2 s · travou por ~60 s, reinicia a página</span>
+        </p>
+      </section>
     </main>
 
     <!-- Painel à direita: um por vez (conta, editar conta, avisos, configurações ou adicionar conta). -->
@@ -511,6 +607,7 @@
           <i data-icon="cpu"></i><span id="total-cpu"></span>
         </span>
         <span class="sep" id="total-sep" hidden></span>
+        <button type="button" id="regras-btn" class="regras-btn" title="Regras das contas: recargas, consumo e pausas de várias contas de uma vez"><i data-icon="sliders-horizontal"></i>Regras</button>
         <button type="button" id="mute-all-btn" class="icone"></button>
         <button type="button" id="reload-all-btn" class="icone" title="Recarregar todas (Ctrl+Shift+R)"><i data-icon="rotate-cw"></i></button>
         <button type="button" id="atalhos-btn" class="icone" title="Atalhos de teclado"><i data-icon="keyboard" data-size="16"></i></button>

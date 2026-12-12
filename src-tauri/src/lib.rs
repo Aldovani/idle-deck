@@ -242,6 +242,8 @@ pub(crate) struct AppState {
     settings_file: PathBuf,
     /// Conta expandida ocupando a área toda (as outras continuam rodando).
     focused: Mutex<Option<String>>,
+    /// A tela de Regras ocupa a área das contas: as páginas saem da frente.
+    regras_aberta: Mutex<bool>,
     store_file: PathBuf,
     backups: Backups,
     /// Sessões por conta (Linux). No Windows e no macOS as sessões são perfis do navegador.
@@ -587,6 +589,14 @@ pub(crate) fn relayout(app: &AppHandle) {
     };
 
     let soltas = state_soltas(app);
+    if *state.regras_aberta.lock().unwrap() {
+        for acc in accounts.iter().filter(|a| !soltas.contains(&a.id)) {
+            if let Some(wv) = app.get_webview(&webview_label(&acc.id)) {
+                encolher(&wv);
+            }
+        }
+        return;
+    }
     let focused = focused.filter(|f| accounts.iter().zip(&visiveis).any(|(a, v)| &a.id == f && *v));
     if let Some(focused) = focused {
         for acc in accounts.iter().filter(|a| !soltas.contains(&a.id)) {
@@ -1151,6 +1161,13 @@ pub(crate) fn pausar(app: &AppHandle, id: &str, paused: bool, auto: bool) -> Res
     Ok(())
 }
 
+/// Tela de Regras aberta ou fechada (as contas continuam rodando fora de vista).
+#[tauri::command]
+fn set_regras(app: AppHandle, aberta: bool) {
+    *app.state::<AppState>().regras_aberta.lock().unwrap() = aberta;
+    relayout(&app);
+}
+
 #[tauri::command]
 fn set_layout(app: AppHandle, layout: String) -> Result<(), String> {
     layout::Layout::parse(&layout).ok_or("layout desconhecido")?;
@@ -1269,6 +1286,7 @@ pub fn run() {
             remove_account,
             reload_account,
             inicio_conta,
+            set_regras,
             soltas::soltar_conta,
             soltas::juntar_conta,
             soltas::contas_soltas,
@@ -1356,6 +1374,7 @@ pub fn run() {
                 settings: Mutex::new(settings),
                 settings_file,
                 focused: Mutex::new(None),
+                regras_aberta: Mutex::new(false),
                 chrome: Mutex::new(CHROME_INICIAL),
                 area: Mutex::new(None),
                 store_file,

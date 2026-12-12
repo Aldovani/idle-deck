@@ -476,6 +476,7 @@ function fecharPainel() {
 for (const b of painelEl.querySelectorAll<HTMLButtonElement>(".fechar:not(.ajustes)")) b.addEventListener("click", fecharPainel);
 window.addEventListener("keydown", (e) => {
   if (e.key === "Escape" && painel && !renomeando) fecharPainel();
+  else if (e.key === "Escape" && regrasAberta) fecharRegras();
 });
 
 // ------------------------------------------------------------ editar conta
@@ -1076,6 +1077,288 @@ contaMais.addEventListener("click", async () => {
 // "aberta há" anda sozinho.
 setInterval(() => painel === "conta" && renderConta(), 30_000);
 
+// ------------------------------------------------------------ regras das contas
+
+const regrasEl = $<HTMLElement>("regras");
+const regrasBtn = $<HTMLButtonElement>("regras-btn");
+const regrasAplicar = $<HTMLButtonElement>("regras-aplicar");
+const regrasLinhas = $<HTMLTableSectionElement>("regras-linhas");
+const regrasTodas = $<HTMLInputElement>("regras-todas");
+const regrasResumo = $<HTMLDivElement>("regras-resumo");
+const regrasAgora = $<HTMLDivElement>("regras-agora");
+const rReloadOn = $<HTMLInputElement>("r-reload-on");
+const rReload = $<HTMLSelectElement>("r-reload");
+const rMemOn = $<HTMLInputElement>("r-mem-on");
+const rMem = $<HTMLSelectElement>("r-mem");
+const rEconomiaOn = $<HTMLInputElement>("r-economia-on");
+const rEconomia = $<HTMLSelectElement>("r-economia");
+const rPausaOn = $<HTMLInputElement>("r-pausa-on");
+const rPausa = $<HTMLSelectElement>("r-pausa");
+const rPausaTimes = $<HTMLSpanElement>("r-pausa-times");
+const rPausaDe = $<HTMLInputElement>("r-pausa-de");
+const rPausaAte = $<HTMLInputElement>("r-pausa-ate");
+const rRetakeOn = $<HTMLInputElement>("r-retake-on");
+const rRetake = $<HTMLSelectElement>("r-retake");
+const rRetakeAt = $<HTMLInputElement>("r-retake-at");
+
+let regrasAberta = false;
+/** Contas marcadas na tabela (recebem as regras). */
+let regrasSel = new Set<string>();
+
+// As opções são as mesmas dos ajustes de cada conta.
+for (const [de, para] of [
+  [editReload, rReload],
+  [editMem, rMem],
+  [editEconomia, rEconomia],
+  [editRetake, rRetake],
+] as const)
+  para.replaceChildren(...[...de.options].map((o) => o.cloneNode(true)));
+
+/** Os valores que as regras mexem (os nomes são os do `Account`). */
+type Valores = Pick<Account, "reload_hours" | "reload_mem_mb" | "economia" | "pause_at" | "retake">;
+const CAMPOS: (keyof Valores)[] = ["reload_hours", "reload_mem_mb", "economia", "pause_at", "retake"];
+
+function textoCampo(campo: keyof Valores, v: Valores[keyof Valores]): string {
+  switch (campo) {
+    case "reload_hours":
+      return v ? `a cada ${v} h` : "desligada";
+    case "reload_mem_mb":
+      return v ? formatMem(Number(v) * 1024 * 1024) : "sem limite";
+    case "economia":
+      return v === 10 ? "economizar" : v === 1 ? "economizar muito" : "rodar normal";
+    case "pause_at":
+      return v ? String(v).replace("-", "–") : "desligada";
+    case "retake":
+      return !v ? "esperar o ↻" : String(v).includes(":") ? `às ${v}` : `em ${parseInt(String(v))} h`;
+  }
+}
+
+/** O que a conta fica valendo com as regras marcadas. */
+function comRegras(acc: Account): Valores {
+  const v: Valores = {
+    reload_hours: acc.reload_hours,
+    reload_mem_mb: acc.reload_mem_mb,
+    economia: acc.economia,
+    pause_at: acc.pause_at,
+    retake: acc.retake,
+  };
+  if (rReloadOn.checked) v.reload_hours = Number(rReload.value);
+  if (rMemOn.checked) v.reload_mem_mb = Number(rMem.value);
+  if (rEconomiaOn.checked) v.economia = Number(rEconomia.value);
+  if (rPausaOn.checked) v.pause_at = rPausa.value === "on" ? `${rPausaDe.value}-${rPausaAte.value}` : "";
+  // Nas lives o "tomada" não existe: o login é do site.
+  if (rRetakeOn.checked && !ehLive(acc)) v.retake = rRetake.value === "at" ? rRetakeAt.value : rRetake.value;
+  return v;
+}
+
+function mudancas(acc: Account): (keyof Valores)[] {
+  if (!regrasSel.has(acc.id)) return [];
+  const novo = comRegras(acc);
+  return CAMPOS.filter((c) => novo[c] !== acc[c]);
+}
+
+/** O valor mais comum entre as contas (para começar as regras perto do que já existe). */
+function maisComum<T>(valores: T[], padrao: T): T {
+  const conta = new Map<T, number>();
+  for (const v of valores) conta.set(v, (conta.get(v) ?? 0) + 1);
+  let melhor = padrao;
+  let n = 0;
+  for (const [v, k] of conta) if (k > n) [melhor, n] = [v, k];
+  return melhor;
+}
+
+function abrirRegras() {
+  // A tela precisa da largura toda: fecha o painel da direita.
+  painel = null;
+  editing = null;
+  selecionada = null;
+  grupoEditando = null;
+  regrasAberta = true;
+  regrasSel = new Set(accounts.map((a) => a.id));
+  for (const c of [rReloadOn, rMemOn, rEconomiaOn, rPausaOn, rRetakeOn]) c.checked = false;
+  rReload.value = String(maisComum(accounts.map((a) => a.reload_hours), 0));
+  rMem.value = String(maisComum(accounts.map((a) => a.reload_mem_mb), 0));
+  rEconomia.value = String(maisComum(accounts.map((a) => a.economia), 0));
+  const pausa = maisComum(accounts.map((a) => a.pause_at), "");
+  rPausa.value = pausa ? "on" : "";
+  const [de, ate] = pausa.split("-");
+  rPausaDe.value = ate ? de : "23:00";
+  rPausaAte.value = ate ?? "07:00";
+  const retake = maisComum(accounts.filter((a) => !ehLive(a)).map((a) => a.retake), "");
+  rRetake.value = retake.includes(":") ? "at" : retake;
+  rRetakeAt.value = retake.includes(":") ? retake : "07:00";
+  regrasEl.scrollTop = 0;
+  call("set_regras", { aberta: true });
+  render();
+}
+
+function fecharRegras() {
+  regrasAberta = false;
+  call("set_regras", { aberta: false });
+  render();
+}
+
+function renderRegras() {
+  for (const [on, ...campos] of [
+    [rReloadOn, rReload],
+    [rMemOn, rMem],
+    [rEconomiaOn, rEconomia],
+    [rPausaOn, rPausa, rPausaDe, rPausaAte],
+    [rRetakeOn, rRetake, rRetakeAt],
+  ] as const)
+    for (const c of campos) c.disabled = !on.checked;
+  rPausaTimes.hidden = rPausa.value !== "on";
+  rRetakeAt.hidden = rRetake.value !== "at";
+
+  const abas = listaAbas();
+  let total = 0;
+  let contasMudando = 0;
+  regrasLinhas.replaceChildren(
+    ...accounts.map((acc) => {
+      const tr = document.createElement("tr");
+      const marcada = regrasSel.has(acc.id);
+      tr.classList.toggle("desmarcada", !marcada);
+      const sel = document.createElement("td");
+      sel.className = "sel";
+      const cb = document.createElement("input");
+      cb.type = "checkbox";
+      cb.checked = marcada;
+      cb.addEventListener("change", () => {
+        if (cb.checked) regrasSel.add(acc.id);
+        else regrasSel.delete(acc.id);
+        renderRegras();
+      });
+      sel.append(cb);
+
+      const conta = document.createElement("td");
+      conta.className = "conta";
+      const st = statuses.get(acc.id);
+      const dot = document.createElement("span");
+      dot.className = "dot " + (acc.paused ? "paused" : (st?.status ?? ""));
+      const nome = document.createElement("span");
+      nome.className = "nome";
+      nome.textContent = acc.name;
+      const sub = document.createElement("span");
+      sub.className = "sub";
+      const u = usage.get(usoId(acc));
+      sub.textContent = [
+        abas.length > 1 ? abas.find((a) => a.id === abaDe(acc.aba))!.nome : null,
+        acc.paused ? "pausada" : u ? formatMem(u.mem) + (u.cpu !== null ? ` · ${formatCpu(u.cpu)}` : "") : null,
+      ]
+        .filter(Boolean)
+        .join(" · ");
+      const txt = document.createElement("span");
+      txt.className = "txt";
+      txt.append(nome, sub);
+      conta.append(dot, txt);
+      tr.append(sel, conta);
+
+      const muda = mudancas(acc);
+      total += muda.length;
+      if (muda.length) contasMudando++;
+      const novo = comRegras(acc);
+      for (const campo of CAMPOS) {
+        const td = document.createElement("td");
+        if (campo === "retake" && ehLive(acc)) {
+          td.textContent = "—";
+          td.title = "Lives: o login é do site";
+          td.className = "dim";
+        } else if (muda.includes(campo)) {
+          const antes = document.createElement("span");
+          antes.className = "antes";
+          antes.textContent = textoCampo(campo, acc[campo]);
+          const depois = document.createElement("span");
+          depois.className = "depois";
+          depois.textContent = textoCampo(campo, novo[campo]);
+          td.append(antes, icon("chevron-right", 12), depois);
+        } else {
+          td.textContent = textoCampo(campo, acc[campo]);
+        }
+        tr.append(td);
+      }
+      return tr;
+    }),
+  );
+  regrasTodas.checked = regrasSel.size === accounts.length && accounts.length > 0;
+  regrasTodas.indeterminate = regrasSel.size > 0 && regrasSel.size < accounts.length;
+  const sel = accounts.filter((a) => regrasSel.has(a.id)).length;
+  regrasResumo.textContent =
+    `${sel} de ${accounts.length} ${accounts.length === 1 ? "conta selecionada" : "contas selecionadas"}` +
+    ` · ${total ? `${total} ${total === 1 ? "mudança" : "mudanças"}` : "nada muda ainda: marque uma regra lá em cima"}`;
+  regrasAplicar.replaceChildren(
+    icon("check", 15),
+    contasMudando ? `Aplicar a ${contasMudando} ${contasMudando === 1 ? "conta" : "contas"}` : "Aplicar",
+  );
+  regrasAplicar.disabled = contasMudando === 0;
+  renderRegrasAgora();
+}
+
+/** Quadro "Agora": quanto as contas abertas gastam (atualiza com o uso, a cada 5 s). */
+function renderRegrasAgora() {
+  const abertas = accounts.filter((a) => !a.paused);
+  const ids = new Set(abertas.map(usoId));
+  const usos = [...usage.values()].filter((u) => ids.has(u.id));
+  regrasAgora.hidden = usos.length === 0;
+  if (!usos.length) return;
+  const mem = usos.reduce((t, u) => t + u.mem, 0);
+  const temCpu = usos.every((u) => u.cpu !== null);
+  const cpu = usos.reduce((t, u) => t + (u.cpu ?? 0), 0);
+  $<HTMLElement>("regras-agora-total").textContent = formatMem(mem) + (temCpu ? ` · ${formatCpu(cpu)} de CPU` : "");
+  const pesadas = abertas.filter((a) => (usage.get(usoId(a))?.cpu ?? 0) >= 50).map((a) => a.name);
+  $<HTMLElement>("regras-agora-det").textContent =
+    `em ${abertas.length} ${abertas.length === 1 ? "conta aberta" : "contas abertas"}` +
+    (pesadas.length ? ` · ${pesadas.join(", ")} ${pesadas.length === 1 ? "passa" : "passam"} de 50%` : "");
+}
+
+regrasBtn.addEventListener("click", () => (regrasAberta ? fecharRegras() : abrirRegras()));
+$<HTMLButtonElement>("regras-cancelar").addEventListener("click", fecharRegras);
+regrasTodas.addEventListener("change", () => {
+  regrasSel = regrasTodas.checked ? new Set(accounts.map((a) => a.id)) : new Set();
+  renderRegras();
+});
+// Mexer num valor já marca a regra dele.
+for (const [on, ...campos] of [
+  [rReloadOn, rReload],
+  [rMemOn, rMem],
+  [rEconomiaOn, rEconomia],
+  [rPausaOn, rPausa, rPausaDe, rPausaAte],
+  [rRetakeOn, rRetake, rRetakeAt],
+] as const) {
+  on.addEventListener("change", renderRegras);
+  for (const c of campos)
+    c.addEventListener("change", () => {
+      on.checked = true;
+      renderRegras();
+    });
+}
+
+regrasAplicar.addEventListener("click", async () => {
+  const alvo = accounts.filter((a) => mudancas(a).length > 0);
+  regrasAplicar.disabled = true;
+  for (const acc of alvo) {
+    const v = comRegras(acc);
+    const ok = await call<Account>("update_account", {
+      id: acc.id,
+      edit: {
+        name: acc.name,
+        reloadHours: v.reload_hours,
+        retake: v.retake,
+        reloadMemMb: v.reload_mem_mb,
+        pauseAt: v.pause_at,
+        economia: v.economia,
+        offlineFechar: acc.offline_fechar,
+      },
+    });
+    if (!ok) {
+      // O erro já aparece embaixo; as que já foram ficam aplicadas.
+      await refresh();
+      return;
+    }
+  }
+  await refresh();
+  fecharRegras();
+});
+
 // ------------------------------------------------------------ arrastar cartões
 
 /** Cartão sendo arrastado para mudar a ordem das contas. */
@@ -1188,6 +1471,7 @@ function render() {
     painelEl.hidden = painel === null;
   }
   contaPainel.hidden = painel !== "conta";
+  if (regrasAberta) renderRegras();
   if (painel === "conta") renderConta();
   if (editing) editTitle.textContent = `Editar “${editing.name}”`;
 
@@ -1200,12 +1484,15 @@ function render() {
   const daAba = contasDaAba();
   const nAba = daAba.length;
   contasQtd.textContent = nAba ? String(nAba) : "nenhuma";
-  emptyEl.hidden = n > 0;
-  abaVaziaEl.hidden = n === 0 || nAba > 0;
+  regrasEl.hidden = !regrasAberta;
+  regrasBtn.hidden = n === 0;
+  regrasBtn.classList.toggle("ativo", regrasAberta);
+  emptyEl.hidden = n > 0 || regrasAberta;
+  abaVaziaEl.hidden = n === 0 || nAba > 0 || regrasAberta;
   cardsEl.hidden = nAba === 0;
   const abaAtual = listaAbas().find((a) => a.id === abaAtiva())!;
   const desativado = !!abaAtual.desativada;
-  grupoDesativadoEl.hidden = !desativado || nAba === 0 || daAba.some((a) => !a.paused);
+  grupoDesativadoEl.hidden = !desativado || nAba === 0 || daAba.some((a) => !a.paused) || regrasAberta;
   grupoBtn.hidden = nAba === 0 && !desativado;
   grupoBtn.classList.toggle("desligado", desativado);
   // Só troca o ícone quando muda: refazer a cada status pode engolir um clique.
@@ -1827,6 +2114,7 @@ function cpuSpan(cpu: number, texto: string) {
 /** Atualiza só o uso (cartões e total), sem refazer os cartões (não fecha dicas abertas). */
 function renderUsage() {
   renderContaUso();
+  if (regrasAberta) renderRegrasAgora();
   // No Linux as lives de um site dividem os processos: o uso vem junto, como "site-twitch".
   const sessaoDe = (a: Account) => (siteDe(a) ? `site-${siteDe(a)!.toLowerCase()}` : a.id);
   const all = [...usage.values()].filter((u) => accounts.some((a) => (a.id === u.id || sessaoDe(a) === u.id) && !a.paused));
