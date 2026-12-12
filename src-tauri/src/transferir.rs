@@ -5,7 +5,9 @@
 //! vira uma conta nova (é preciso entrar de novo). Contas que já existem (mesmo
 //! nome e URL) são puladas, então importar o mesmo arquivo duas vezes não duplica.
 //! A aba vai pelo nome: ao importar, abas que não existem são criadas, e contas
-//! sem aba (arquivo de quem só tinha uma) vão para a aba aberta.
+//! sem aba (arquivo de quem só tinha uma) vão para a aba aberta. Grupo desativado
+//! também vai: a aba criada chega desativada, e as contas de um grupo desativado
+//! chegam fechadas (abrem quando o grupo for ativado).
 
 use std::{
     fs,
@@ -53,6 +55,9 @@ struct Conta {
     /// Live: fechar a página com o canal offline (sem o campo: o padrão de live nova).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     offline_fechar: Option<bool>,
+    /// A aba é um grupo desativado.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    grupo_desativado: bool,
 }
 
 fn um() -> f64 {
@@ -60,12 +65,18 @@ fn um() -> f64 {
 }
 
 fn exportar(contas: &[Account], abas: &[Aba]) -> String {
+    let aba_da_conta = |a: &Account| {
+        if abas.is_empty() {
+            return None;
+        }
+        let id = abas::da_conta(&a.aba, abas);
+        abas.iter().find(|x| x.id == id)
+    };
     let nome_da_aba = |a: &Account| {
         if abas.len() < 2 {
             return String::new();
         }
-        let id = abas::da_conta(&a.aba, abas);
-        abas.iter().find(|x| x.id == id).map(|x| x.nome.clone()).unwrap_or_default()
+        aba_da_conta(a).map(|x| x.nome.clone()).unwrap_or_default()
     };
     let arquivo = Arquivo {
         idle_deck: VERSAO,
@@ -83,6 +94,7 @@ fn exportar(contas: &[Account], abas: &[Aba]) -> String {
                 economia: a.economia,
                 aba: nome_da_aba(a),
                 offline_fechar: crate::lives::canal(&a.url).map(|_| a.offline_fechar),
+                grupo_desativado: aba_da_conta(a).is_some_and(|x| x.desativada),
             })
             .collect(),
     };
@@ -118,6 +130,19 @@ fn importar(
             continue;
         }
         let live = crate::lives::canal(&url).is_some();
+        // Aba criada agora herda o desativado do arquivo; aba que já existe fica como está.
+        let aba = if c.aba.trim().is_empty() {
+            destino.to_string()
+        } else {
+            let antes = abas.len();
+            let id = abas::por_nome(abas, &c.aba);
+            if abas.len() > antes {
+                abas.last_mut().unwrap().desativada = c.grupo_desativado;
+            }
+            id
+        };
+        // Quem só tinha uma aba manda o desativado sem nome: vale a aba de destino como está.
+        let fechada = abas.iter().any(|a| a.id == aba && a.desativada);
         novas.push(Account {
             id: novo_id(),
             name,
@@ -125,16 +150,16 @@ fn importar(
             muted: c.muted,
             zoom: if c.zoom.is_finite() { c.zoom.clamp(crate::ZOOM_MIN, crate::ZOOM_MAX) } else { 1.0 },
             reload_hours: if schedule::ALLOWED_HOURS.contains(&c.reload_hours) { c.reload_hours } else { 0 },
-            paused: false,
+            paused: fechada,
             retake: retomar::parse(&c.retake).map(retomar::texto).unwrap_or_default(),
             reload_mem_mb: if memoria::LIMITES_MB.contains(&c.reload_mem_mb) { c.reload_mem_mb } else { 0 },
             pause_at: pausa::parse(&c.pause_at).map(pausa::texto).unwrap_or_default(),
             auto_paused: false,
             economia: if crate::ECONOMIA_FPS.contains(&c.economia) { c.economia } else { 0 },
-            aba: if c.aba.trim().is_empty() { destino.to_string() } else { abas::por_nome(abas, &c.aba) },
+            aba,
             offline_fechar: live && c.offline_fechar.unwrap_or(true),
             offline_pausada: false,
-            grupo_pausada: false,
+            grupo_pausada: fechada,
         });
     }
     Ok((novas, puladas))
@@ -227,7 +252,7 @@ fn importar_arquivo(app: &AppHandle, caminho: PathBuf) -> Result<(), String> {
             state.save(&accounts)?;
         }
         let window = app.get_window("main").ok_or("janela principal não encontrada")?;
-        for acc in &novas {
+        for acc in novas.iter().filter(|a| !a.paused) {
             crate::spawn_account(app, &window, acc)?;
         }
         crate::relayout(app);
@@ -333,6 +358,33 @@ mod tests {
         let (novas, _) = importar(&texto, &[], &mut abas, "x").unwrap();
         assert_eq!(novas[0].aba, "x");
         assert_eq!(abas.len(), 3);
+    }
+
+    #[test]
+    fn grupo_desativado_vai_junto() {
+        let aba = |id: &str, nome: &str, desativada: bool| Aba { id: id.into(), nome: nome.into(), desativada };
+        let mut c1 = conta("Conta 1", "https://pokeidle.io/");
+        c1.aba = "p".into();
+        c1.paused = false;
+        let mut c2 = conta("Conta 2", "https://outro.io/");
+        c2.aba = "o".into();
+        let texto = exportar(&[c1, c2], &[aba("p", "Poke", true), aba("o", "Outro", false)]);
+        assert_eq!(texto.matches("grupo_desativado").count(), 1);
+
+        // "Poke" é criada desativada e a conta chega fechada pelo grupo.
+        let mut abas = vec![aba("contas", "Contas", false)];
+        let (novas, _) = importar(&texto, &[], &mut abas, "contas").unwrap();
+        assert!(abas[1].desativada && !abas[2].desativada);
+        assert!(novas[0].paused && novas[0].grupo_pausada);
+        assert!(!novas[1].paused && !novas[1].grupo_pausada);
+
+        // Aba que já existe fica como está (aqui ativa): a conta chega aberta.
+        let mut abas = vec![aba("x", "Poke", false), aba("y", "Outro", true)];
+        let (novas, _) = importar(&texto, &[], &mut abas, "x").unwrap();
+        assert!(!abas[0].desativada);
+        assert!(!novas[0].paused);
+        // E a que já existe desativada fecha quem entra nela.
+        assert!(novas[1].paused && novas[1].grupo_pausada);
     }
 
     #[test]

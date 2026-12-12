@@ -640,6 +640,13 @@ async fn add_account(app: AppHandle, name: String, url: String) -> Result<Accoun
     let url = normalize_url(&url)?;
     let state = app.state::<AppState>();
     let name = name.trim();
+    // Conta nova entra na aba aberta; num grupo desativado, já nasce fechada.
+    let (aba, fechada) = {
+        let settings = state.settings.lock().unwrap();
+        let aba = abas::ativa(&settings);
+        let fechada = abas::lista(&settings).iter().any(|a| a.id == aba && a.desativada);
+        (aba, fechada)
+    };
     let acc = Account {
         id: transferir::novo_id(),
         name: if name.is_empty() {
@@ -651,22 +658,23 @@ async fn add_account(app: AppHandle, name: String, url: String) -> Result<Accoun
         muted: false,
         zoom: 1.0,
         reload_hours: 0,
-        paused: false,
+        paused: fechada,
         retake: String::new(),
         reload_mem_mb: 0,
         pause_at: String::new(),
         auto_paused: false,
         economia: 0,
-        // Conta nova entra na aba aberta.
-        aba: abas::ativa(&state.settings.lock().unwrap()),
+        aba,
         // Live: por padrão a página fecha com o canal offline.
         offline_fechar: lives::canal(url.as_str()).is_some(),
         offline_pausada: false,
-        grupo_pausada: false,
+        grupo_pausada: fechada,
     };
 
-    let window = app.get_window("main").ok_or("janela principal não encontrada")?;
-    spawn_account(&app, &window, &acc)?;
+    if !fechada {
+        let window = app.get_window("main").ok_or("janela principal não encontrada")?;
+        spawn_account(&app, &window, &acc)?;
+    }
     {
         let mut accounts = state.accounts.lock().unwrap();
         accounts.push(acc.clone());
