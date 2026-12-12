@@ -73,10 +73,12 @@ type Account = {
   offline_pausada: boolean;
   /** A página está fechada porque o grupo (aba) foi desativado. */
   grupo_pausada: boolean;
+  /** Pausada por um horário (da conta ou do grupo). */
+  auto_paused: boolean;
 };
 /** Ao vivo ou offline (null: ainda não conferiu) e pontos do canal (Twitch). */
 type Live = { id: string; site: "Twitch" | "Kick"; ao_vivo: boolean | null; pontos: string };
-type Aba = { id: string; nome: string; desativada?: boolean };
+type Aba = { id: string; nome: string; desativada?: boolean; /** "" ou "23:00-07:00". */ pause_at?: string };
 type Settings = {
   notifications: boolean;
   layout: string;
@@ -87,6 +89,8 @@ type Settings = {
   /** Aba aberta. */
   aba: string;
   lateral_recolhida: boolean;
+  /** Avisar quando uma live começa. */
+  aviso_live: boolean;
 };
 
 /** Níveis de zoom oferecidos pelos botões − e +. */
@@ -254,6 +258,15 @@ const avisosResultado = $<HTMLSpanElement>("avisos-resultado");
 const avisosResumo = $<HTMLSelectElement>("avisos-resumo");
 const avisosResumoHora = $<HTMLInputElement>("avisos-resumo-hora");
 const avisosResumoAgora = $<HTMLButtonElement>("avisos-resumo-agora");
+const avisosLive = $<HTMLInputElement>("avisos-live");
+const grupoForm = $<HTMLFormElement>("grupo-form");
+const grupoTitulo = $<HTMLHeadingElement>("grupo-titulo");
+const grupoNome = $<HTMLInputElement>("grupo-nome");
+const grupoPausa = $<HTMLSelectElement>("grupo-pausa");
+const grupoPausaTimes = $<HTMLSpanElement>("grupo-pausa-times");
+const grupoPausaDe = $<HTMLInputElement>("grupo-pausa-de");
+const grupoPausaAte = $<HTMLInputElement>("grupo-pausa-ate");
+const grupoAtivo = $<HTMLInputElement>("grupo-ativo");
 const muteAllBtn = $<HTMLButtonElement>("mute-all-btn");
 const reloadAllBtn = $<HTMLButtonElement>("reload-all-btn");
 const updateBtn = $<HTMLButtonElement>("update-btn");
@@ -283,12 +296,15 @@ let settings: Settings = {
   abas: [],
   aba: "",
   lateral_recolhida: false,
+  aviso_live: true,
 };
-type Painel = "edit" | "avisos" | "config" | "add";
+type Painel = "edit" | "avisos" | "config" | "add" | "grupo";
 /** Painel aberto à direita (um por vez). */
 let painel: Painel | null = null;
 /** Conta sendo editada no painel. */
 let editing: Account | null = null;
+/** Grupo (aba) sendo editado no painel. */
+let grupoEditando: string | null = null;
 
 // ------------------------------------------------------------ atalhos (barra lateral)
 
@@ -425,6 +441,7 @@ window.addEventListener("resize", syncChrome);
 
 function abrirPainel(p: Painel) {
   if (p !== "edit") editing = null;
+  if (p !== "grupo") grupoEditando = null;
   painel = p;
   render();
 }
@@ -432,6 +449,7 @@ function abrirPainel(p: Painel) {
 function fecharPainel() {
   painel = null;
   editing = null;
+  grupoEditando = null;
   render();
 }
 
@@ -707,11 +725,13 @@ function render() {
   if (drag?.moved) return;
 
   if (painel === "edit" && !editing) painel = null;
+  if (painel === "grupo" && !listaAbas().some((a) => a.id === grupoEditando)) painel = null;
   painelEl.hidden = painel === null;
   editForm.hidden = painel !== "edit";
   avisosForm.hidden = painel !== "avisos";
   form.hidden = painel !== "add";
   configForm.hidden = painel !== "config";
+  grupoForm.hidden = painel !== "grupo";
   if (editing) editTitle.textContent = `Editar “${editing.name}”`;
 
   const recolhida = settings.lateral_recolhida;
@@ -835,6 +855,7 @@ function renderAba(aba: Aba, ativa: boolean, abas: Aba[]) {
 
   const pior = aba.desativada ? null : piorStatus(contas);
   if (aba.desativada) el.append(icon("power-off", 12));
+  else if (aba.pause_at) el.append(icon("moon", 12));
   if (pior) {
     const dot = document.createElement("span");
     dot.className = "dot " + pior;
@@ -853,6 +874,7 @@ function renderAba(aba: Aba, ativa: boolean, abas: Aba[]) {
   el.title =
     `${aba.nome}: ${contas.length === 0 ? "nenhuma conta" : contas.length === 1 ? "1 conta" : `${contas.length} contas`}` +
     (aba.desativada ? " · grupo desativado" : "") +
+    (aba.pause_at ? `\nO grupo dorme das ${aba.pause_at.replace("-", " às ")}` : "") +
     (pior === "bad" ? "\nUma conta precisa de você" : pior === "warn" ? "\nUma conta está com problema" : "") +
     "\nDois cliques para renomear, botão direito para mais opções";
 
@@ -935,6 +957,7 @@ function menuDaAba(aba: Aba, e: MouseEvent) {
   const destino = abas.find((a) => a.id !== aba.id);
   abrirMenu(
     [
+      { id: "editar", text: "Editar grupo (nome, horário de dormir)…", action: () => abrirGrupo(aba) },
       {
         id: "renomear",
         text: "Renomear",
@@ -963,6 +986,54 @@ function menuDaAba(aba: Aba, e: MouseEvent) {
     e.clientX,
     e.clientY,
   );
+}
+
+/** Painel do grupo: nome, pausa programada e ativo. */
+function abrirGrupo(aba: Aba) {
+  grupoEditando = aba.id;
+  grupoTitulo.textContent = `Grupo “${aba.nome}”`;
+  grupoNome.value = aba.nome;
+  const [de, ate] = (aba.pause_at ?? "").split("-");
+  grupoPausa.value = ate ? "on" : "";
+  grupoPausaDe.value = de && ate ? de : "00:00";
+  grupoPausaAte.value = ate ?? "08:00";
+  grupoPausaTimes.hidden = !ate;
+  grupoAtivo.checked = !aba.desativada;
+  abrirPainel("grupo");
+  grupoNome.focus();
+}
+
+grupoPausa.addEventListener("change", () => {
+  grupoPausaTimes.hidden = grupoPausa.value !== "on";
+  if (!grupoPausaTimes.hidden) grupoPausaDe.focus();
+});
+$<HTMLButtonElement>("grupo-cancel").addEventListener("click", fecharPainel);
+
+grupoForm.addEventListener("submit", async (e) => {
+  e.preventDefault();
+  const aba = listaAbas().find((a) => a.id === grupoEditando);
+  if (!aba) return fecharPainel();
+  const pauseAt = grupoPausa.value === "on" ? `${grupoPausaDe.value}-${grupoPausaAte.value}` : "";
+  if (pauseAt && grupoPausaDe.value === grupoPausaAte.value) {
+    alertaCampo(grupoPausaAte, "O fim tem que ser diferente do começo");
+    return;
+  }
+  const nome = grupoNome.value.trim();
+  if (nome !== aba.nome && (await call("renomear_aba", { id: aba.id, nome })) === undefined) return;
+  if (pauseAt !== (aba.pause_at ?? "") && (await call("set_aba_pausa", { id: aba.id, pauseAt })) === undefined) return;
+  fecharPainel();
+  if (grupoAtivo.checked === !!aba.desativada) await ativarAba(aba, grupoAtivo.checked);
+  else {
+    await loadSettings();
+    refresh();
+  }
+});
+
+/** Mensagem de erro presa a um campo (a dica nativa do navegador). */
+function alertaCampo(el: HTMLInputElement, msg: string) {
+  el.setCustomValidity(msg);
+  el.reportValidity();
+  el.addEventListener("input", () => el.setCustomValidity(""), { once: true });
 }
 
 grupoBtn.addEventListener("click", () => {
@@ -1098,7 +1169,12 @@ function renderCard(acc: Account, i: number) {
   } else if (acc.paused && acc.offline_pausada) {
     l2.textContent = "Offline · abre sozinha quando a live começar";
   } else if (acc.paused) {
-    l2.textContent = acc.pause_at ? `Pausada · dorme das ${acc.pause_at.replace("-", " às ")}` : STATUS_LABEL.paused;
+    const doGrupo = listaAbas().find((a) => a.id === abaDe(acc.aba))?.pause_at;
+    l2.textContent = acc.pause_at
+      ? `Pausada · dorme das ${acc.pause_at.replace("-", " às ")}`
+      : acc.auto_paused && doGrupo
+        ? `Pausada · o grupo dorme das ${doGrupo.replace("-", " às ")}`
+        : STATUS_LABEL.paused;
   } else if (aoVivo === false && (!st || st.status === "ok")) {
     l2.textContent = acc.offline_fechar ? "Offline · a página fecha na próxima live que acabar" : "Offline · página aberta";
   } else if (live?.pontos && (!st || st.status === "ok")) {
@@ -1275,6 +1351,7 @@ function resultado(msg: string, cls: "" | "ok" | "erro") {
 
 notifyBtn.addEventListener("click", () => {
   avisosPc.checked = settings.notifications;
+  avisosLive.checked = settings.aviso_live;
   avisosCelular.value = settings.celular;
   avisosResumo.value = settings.resumo_hora ? "on" : "";
   avisosResumoHora.value = settings.resumo_hora || "08:00";
@@ -1322,9 +1399,19 @@ avisosForm.addEventListener("submit", async (e) => {
     resultado("O resumo diário vai para o celular: cole o link acima primeiro.", "erro");
     return;
   }
-  const novo = { notifications: avisosPc.checked, celular: avisosCelular.value.trim(), resumo_hora: resumo };
+  const novo = {
+    notifications: avisosPc.checked,
+    celular: avisosCelular.value.trim(),
+    resumo_hora: resumo,
+    aviso_live: avisosLive.checked,
+  };
   try {
-    await invoke("set_avisos", { notifications: novo.notifications, celular: novo.celular, resumo });
+    await invoke("set_avisos", {
+      notifications: novo.notifications,
+      celular: novo.celular,
+      resumo,
+      avisoLive: novo.aviso_live,
+    });
   } catch (err) {
     resultado(String(err), "erro");
     return;

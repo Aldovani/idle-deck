@@ -58,6 +58,9 @@ struct Conta {
     /// A aba é um grupo desativado.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     grupo_desativado: bool,
+    /// Pausa programada do grupo ("" sem).
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    grupo_pausa: String,
 }
 
 fn um() -> f64 {
@@ -95,6 +98,7 @@ fn exportar(contas: &[Account], abas: &[Aba]) -> String {
                 aba: nome_da_aba(a),
                 offline_fechar: crate::lives::canal(&a.url).map(|_| a.offline_fechar),
                 grupo_desativado: aba_da_conta(a).is_some_and(|x| x.desativada),
+                grupo_pausa: aba_da_conta(a).map(|x| x.pause_at.clone()).unwrap_or_default(),
             })
             .collect(),
     };
@@ -137,7 +141,9 @@ fn importar(
             let antes = abas.len();
             let id = abas::por_nome(abas, &c.aba);
             if abas.len() > antes {
-                abas.last_mut().unwrap().desativada = c.grupo_desativado;
+                let nova = abas.last_mut().unwrap();
+                nova.desativada = c.grupo_desativado;
+                nova.pause_at = pausa::parse(&c.grupo_pausa).map(pausa::texto).unwrap_or_default();
             }
             id
         };
@@ -336,7 +342,7 @@ mod tests {
 
     #[test]
     fn a_aba_vai_pelo_nome() {
-        let aba = |id: &str, nome: &str| Aba { id: id.into(), nome: nome.into(), desativada: false };
+        let aba = |id: &str, nome: &str| Aba { id: id.into(), nome: nome.into(), ..Default::default() };
         let mut c1 = conta("Conta 1", "https://pokeidle.io/");
         c1.aba = "p".into();
         let mut c2 = conta("Conta 2", "https://outro.io/");
@@ -362,7 +368,7 @@ mod tests {
 
     #[test]
     fn grupo_desativado_vai_junto() {
-        let aba = |id: &str, nome: &str, desativada: bool| Aba { id: id.into(), nome: nome.into(), desativada };
+        let aba = |id: &str, nome: &str, desativada: bool| Aba { id: id.into(), nome: nome.into(), desativada, ..Default::default() };
         let mut c1 = conta("Conta 1", "https://pokeidle.io/");
         c1.aba = "p".into();
         c1.paused = false;
@@ -370,6 +376,8 @@ mod tests {
         c2.aba = "o".into();
         let texto = exportar(&[c1, c2], &[aba("p", "Poke", true), aba("o", "Outro", false)]);
         assert_eq!(texto.matches("grupo_desativado").count(), 1);
+
+        assert!(!texto.contains("grupo_pausa"));
 
         // "Poke" é criada desativada e a conta chega fechada pelo grupo.
         let mut abas = vec![aba("contas", "Contas", false)];
@@ -385,6 +393,24 @@ mod tests {
         assert!(!novas[0].paused);
         // E a que já existe desativada fecha quem entra nela.
         assert!(novas[1].paused && novas[1].grupo_pausada);
+    }
+
+    #[test]
+    fn pausa_do_grupo_vai_junto() {
+        let mut c1 = conta("Conta 1", "https://pokeidle.io/");
+        c1.aba = "p".into();
+        let abas = [
+            Aba { id: "p".into(), nome: "Poke".into(), pause_at: "23:00-07:00".into(), ..Default::default() },
+            Aba { id: "o".into(), nome: "Outro".into(), ..Default::default() },
+        ];
+        let texto = exportar(&[c1], &abas);
+        let mut destino = vec![Aba { id: "contas".into(), nome: "Contas".into(), ..Default::default() }];
+        importar(&texto, &[], &mut destino, "contas").unwrap();
+        assert_eq!(destino[1].pause_at, "23:00-07:00");
+        // Aba que já existe fica com o horário dela.
+        let mut destino = vec![Aba { id: "x".into(), nome: "Poke".into(), ..Default::default() }];
+        importar(&texto, &[], &mut destino, "x").unwrap();
+        assert_eq!(destino[0].pause_at, "");
     }
 
     #[test]

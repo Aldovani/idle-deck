@@ -213,6 +213,12 @@ fn send(app: &AppHandle, alerts: Vec<Alert>) {
     }
 }
 
+/// Aviso sobre uma conta, onde o jogador pediu (computador e/ou celular).
+/// `{name}` no título vira o nome da conta.
+pub(crate) fn avisar(app: &AppHandle, id: &str, title: &str, body: &str) {
+    send(app, vec![(id.to_string(), title.to_string(), body.to_string())]);
+}
+
 /// Campo da notificação com o id da conta (volta no clique).
 const CONTA: &str = "conta";
 

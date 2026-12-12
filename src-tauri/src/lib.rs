@@ -193,6 +193,9 @@ pub struct Settings {
     /// Barra lateral recolhida (só o trilho com as contas).
     #[serde(default)]
     pub lateral_recolhida: bool,
+    /// Avisar (computador e celular) quando uma live da Twitch ou da Kick começa.
+    #[serde(default = "default_true")]
+    pub aviso_live: bool,
 }
 
 fn default_layout() -> String {
@@ -215,6 +218,7 @@ impl Default for Settings {
             abas: Vec::new(),
             aba: String::new(),
             lateral_recolhida: false,
+            aviso_live: true,
         }
     }
 }
@@ -1153,7 +1157,13 @@ fn reorder_accounts(app: AppHandle, ids: Vec<String>) -> Result<(), String> {
 
 /// Salva onde avisar: notificações no computador e o link do celular.
 #[tauri::command]
-fn set_avisos(app: AppHandle, notifications: bool, celular: String, resumo: String) -> Result<(), String> {
+fn set_avisos(
+    app: AppHandle,
+    notifications: bool,
+    celular: String,
+    resumo: String,
+    aviso_live: Option<bool>,
+) -> Result<(), String> {
     celular::parse(&celular)?;
     if !resumo.is_empty() && resumo::parse(&resumo).is_none() {
         return Err("Horário do resumo inválido".into());
@@ -1169,6 +1179,9 @@ fn set_avisos(app: AppHandle, notifications: bool, celular: String, resumo: Stri
             settings.resumo_enviado.clear();
         }
         settings.resumo_hora = resumo;
+        if let Some(v) = aviso_live {
+            settings.aviso_live = v;
+        }
         state.save_settings(&settings)?;
         ligou
     };
@@ -1257,6 +1270,7 @@ pub fn run() {
             abas::criar_aba,
             abas::renomear_aba,
             abas::remover_aba,
+            abas::set_aba_pausa,
             abas::set_aba,
             abas::mover_para_aba,
             lives::lives_estado,

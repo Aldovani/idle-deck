@@ -237,14 +237,15 @@ fn emitir(app: &AppHandle, estado: &Estado) {
 
 /// Uma rodada: confere cada live e abre ou fecha a página.
 fn conferir(app: &AppHandle, cliente: &reqwest::Client) {
-    let contas: Vec<(Account, Site, String, bool)> = {
+    let (contas, aviso): (Vec<(Account, Site, String, bool)>, bool) = {
         let state = app.state::<AppState>();
         let settings = state.settings.lock().unwrap();
         let accounts = state.accounts.lock().unwrap();
-        accounts
+        let contas = accounts
             .iter()
             .filter_map(|a| canal(&a.url).map(|(s, c)| (a.clone(), s, c, crate::abas::desativada(a, &settings))))
-            .collect()
+            .collect();
+        (contas, settings.aviso_live)
     };
     for (acc, site, nome, grupo_desativado) in contas {
         let resultado = tauri::async_runtime::block_on(ao_vivo(cliente, site, &nome));
@@ -268,7 +269,13 @@ fn conferir(app: &AppHandle, cliente: &reqwest::Client) {
             antes
         };
         let Ok(agora) = resultado else { continue };
-        match decidir(&acc, antes, agora) {
+        let acao = decidir(&acc, antes, agora);
+        // Só quando viu a live começar (offline antes): abrir o app com ela no ar não avisa.
+        if aviso && agora && antes == Some(false) {
+            let (titulo, corpo) = aviso_comecou(&acc, site, &acao, grupo_desativado);
+            crate::monitor::avisar(app, &acc.id, &titulo, &corpo);
+        }
+        match acao {
             Acao::Nada => {}
             Acao::Fechar => {
                 if pausar(app, &acc.id, true, false).is_ok() {
@@ -290,6 +297,18 @@ fn conferir(app: &AppHandle, cliente: &reqwest::Client) {
             }
         }
     }
+}
+
+/// Título e texto do aviso de live que começou.
+fn aviso_comecou(acc: &Account, site: Site, acao: &Acao, grupo_desativado: bool) -> (String, String) {
+    let pagina = match acao {
+        _ if grupo_desativado && acc.paused => "O grupo está desativado: a página continua fechada.",
+        Acao::Abrir => "A página abriu sozinha para ganhar os pontos.",
+        Acao::Recarregar => "A página recarregou para pegar a live.",
+        _ if acc.paused => "A página está pausada: abra para assistir.",
+        _ => "A página já está aberta.",
+    };
+    ("🔴 {name} está ao vivo".to_string(), format!("A live na {} começou. {pagina}", site.nome()))
 }
 
 /// Marca (ou desmarca) a conta como fechada por estar offline.
@@ -443,5 +462,20 @@ mod tests {
         a.paused = false;
         assert_eq!(decidir(&a, Some(false), true), Acao::Recarregar);
         assert_eq!(decidir(&a, Some(true), true), Acao::Nada);
+    }
+
+    #[test]
+    fn aviso_de_live_que_comecou() {
+        let mut a = conta("https://www.twitch.tv/gaules");
+        let (titulo, corpo) = aviso_comecou(&a, Site::Twitch, &Acao::Recarregar, false);
+        assert_eq!(titulo, "🔴 {name} está ao vivo");
+        assert_eq!(corpo, "A live na Twitch começou. A página recarregou para pegar a live.");
+        a.paused = true;
+        let (_, corpo) = aviso_comecou(&a, Site::Kick, &Acao::Abrir, false);
+        assert_eq!(corpo, "A live na Kick começou. A página abriu sozinha para ganhar os pontos.");
+        let (_, corpo) = aviso_comecou(&a, Site::Kick, &Acao::Abrir, true);
+        assert!(corpo.ends_with("O grupo está desativado: a página continua fechada."));
+        let (_, corpo) = aviso_comecou(&a, Site::Twitch, &Acao::Nada, false);
+        assert!(corpo.ends_with("A página está pausada: abra para assistir."));
     }
 }

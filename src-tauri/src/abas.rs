@@ -10,13 +10,16 @@ use tauri::{AppHandle, Emitter, Manager};
 
 use crate::{relayout, transferir::novo_id, Account, AppState, Settings};
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 pub struct Aba {
     pub id: String,
     pub nome: String,
     /// Grupo desativado: as contas dele ficam fechadas (ver `ativar_aba`).
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub desativada: bool,
+    /// Pausa programada do grupo: "" ou "23:00-07:00" (vale para todas as contas dele).
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub pause_at: String,
 }
 
 /// A aba que existe antes de o usuário criar outras.
@@ -27,7 +30,7 @@ const NOME_MAX: usize = 30;
 /// As abas de verdade (nunca vazia).
 pub fn lista(settings: &Settings) -> Vec<Aba> {
     if settings.abas.is_empty() {
-        vec![Aba { id: PADRAO_ID.into(), nome: PADRAO_NOME.into(), desativada: false }]
+        vec![Aba { id: PADRAO_ID.into(), nome: PADRAO_NOME.into(), ..Default::default() }]
     } else {
         settings.abas.clone()
     }
@@ -66,7 +69,7 @@ pub(crate) fn por_nome(abas: &mut Vec<Aba>, nome: &str) -> String {
     if let Some(a) = abas.iter().find(|a| a.nome.to_lowercase() == nome.to_lowercase()) {
         return a.id.clone();
     }
-    let aba = Aba { id: novo_id(), nome, desativada: false };
+    let aba = Aba { id: novo_id(), nome, ..Default::default() };
     abas.push(aba.clone());
     aba.id
 }
@@ -141,7 +144,7 @@ pub fn mostrar_conta(app: &AppHandle, id: &str) {
 pub fn criar_aba(app: AppHandle, nome: String) -> Result<Aba, String> {
     let nome = limpar_nome(&nome)?;
     let state = app.state::<AppState>();
-    let aba = Aba { id: novo_id(), nome, desativada: false };
+    let aba = Aba { id: novo_id(), nome, ..Default::default() };
     {
         let mut settings = state.settings.lock().unwrap();
         settings.abas = lista(&settings);
@@ -165,6 +168,27 @@ pub fn renomear_aba(app: AppHandle, id: String, nome: String) -> Result<(), Stri
     drop(settings);
     let _ = app.emit_to("toolbar", "abas-changed", ());
     Ok(())
+}
+
+/// Pausa programada do grupo ("" desliga). Quem a aplica é o `pausa.rs`.
+#[tauri::command]
+pub fn set_aba_pausa(app: AppHandle, id: String, pause_at: String) -> Result<(), String> {
+    let pause_at = crate::pausa::texto(crate::pausa::parse(&pause_at).ok_or("Horário de pausa inválido")?);
+    let state = app.state::<AppState>();
+    let mut settings = state.settings.lock().unwrap();
+    let mut abas = lista(&settings);
+    abas.iter_mut().find(|a| a.id == id).ok_or("aba não encontrada")?.pause_at = pause_at;
+    settings.abas = abas;
+    state.save_settings(&settings)?;
+    drop(settings);
+    let _ = app.emit_to("toolbar", "abas-changed", ());
+    Ok(())
+}
+
+/// Pausa programada do grupo da conta ("" sem).
+pub fn pausa_do_grupo<'a>(acc: &Account, abas: &'a [Aba]) -> &'a str {
+    let id = da_conta(&acc.aba, abas);
+    abas.iter().find(|a| a.id == id).map(|a| a.pause_at.as_str()).unwrap_or("")
 }
 
 #[tauri::command]
@@ -307,7 +331,7 @@ mod tests {
     use super::*;
 
     fn aba(id: &str, nome: &str) -> Aba {
-        Aba { id: id.into(), nome: nome.into(), desativada: false }
+        Aba { id: id.into(), nome: nome.into(), ..Default::default() }
     }
 
     fn conta(id: &str, aba: &str) -> Account {
