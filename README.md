@@ -1,4 +1,4 @@
-# Idle Deck
+# Quati
 
 Navegador multi-conta para jogos idle, para Linux, Windows e macOS (Tauri 2).
 
@@ -75,7 +75,7 @@ Navegador multi-conta para jogos idle, para Linux, Windows e macOS (Tauri 2).
 | Memória e CPU por conta | lido do `/proc` (página + rede) | processo da página no WebView2 (precisa de Runtime recente) | processo da página (API privada do WebKit) |
 
 No macOS o app não é assinado por um desenvolvedor Apple. Na primeira vez, abra com **botão direito > Abrir**,
-ou rode `xattr -cr "/Applications/Idle Deck.app"`.
+ou rode `xattr -cr "/Applications/Quati.app"`.
 
 ## Instaladores
 

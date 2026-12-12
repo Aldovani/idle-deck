@@ -112,9 +112,9 @@ fn resumo(linhas: &[(String, String)]) -> String {
     .map(|(n, t)| if t == "pausada" && n > 1 { format!("{n} pausadas") } else { format!("{n} {t}") })
     .collect();
     if partes.is_empty() {
-        "Idle Deck".into()
+        "Quati".into()
     } else {
-        format!("Idle Deck · {}", partes.join(" · "))
+        format!("Quati · {}", partes.join(" · "))
     }
 }
 
@@ -139,7 +139,7 @@ fn linhas(app: &AppHandle) -> Vec<(String, String)> {
 
 fn montar(app: &AppHandle, c: &Conteudo) -> tauri::Result<Menu<Wry>> {
     let menu = Menu::new(app)?;
-    menu.append(&MenuItem::with_id(app, "show", "Mostrar Idle Deck", true, None::<&str>)?)?;
+    menu.append(&MenuItem::with_id(app, "show", "Mostrar Quati", true, None::<&str>)?)?;
     if !c.contas.is_empty() {
         menu.append(&PredefinedMenuItem::separator(app)?)?;
         for (id, l) in &c.contas {
@@ -167,7 +167,7 @@ fn montar(app: &AppHandle, c: &Conteudo) -> tauri::Result<Menu<Wry>> {
     menu.append(&MenuItem::with_id(app, "exportar", "Exportar contas…", true, None::<&str>)?)?;
     menu.append(&MenuItem::with_id(app, "importar", "Importar contas…", true, None::<&str>)?)?;
     menu.append(&PredefinedMenuItem::separator(app)?)?;
-    menu.append(&MenuItem::with_id(app, "quit", "Sair do Idle Deck", true, None::<&str>)?)?;
+    menu.append(&MenuItem::with_id(app, "quit", "Sair do Quati", true, None::<&str>)?)?;
     Ok(menu)
 }
 
@@ -322,9 +322,9 @@ mod tests {
         assert_eq!(l[2].1, "⏸ Conta 3 — pausada");
         assert_eq!(
             resumo(&l),
-            "Idle Deck · 1 no ar · 1 tentando voltar · 1 precisa de você · 2 pausadas"
+            "Quati · 1 no ar · 1 tentando voltar · 1 precisa de você · 2 pausadas"
         );
-        assert_eq!(resumo(&[]), "Idle Deck");
+        assert_eq!(resumo(&[]), "Quati");
     }
 
     #[test]

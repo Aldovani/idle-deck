@@ -1,4 +1,4 @@
-// Idle Deck: atalhos de teclado que funcionam com o foco dentro do jogo.
+// Quati: atalhos de teclado que funcionam com o foco dentro do jogo.
 //
 // A página da conta não fala direto com o app. No atalho, este script abre um
 // endereço interno (https://idle-deck.invalid/atalho/<ação>) que o app intercepta
@@ -35,7 +35,7 @@
     (e) => {
       const a = acao(e);
       if (!a) return;
-      // Captura antes do jogo: o atalho é do Idle Deck.
+      // Captura antes do jogo: o atalho é do Quati.
       e.preventDefault();
       e.stopImmediatePropagation();
       if (!e.repeat) abrir("https://idle-deck.invalid/atalho/" + a, "_blank");

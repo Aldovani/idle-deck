@@ -42,7 +42,7 @@ fn retry_delay(attempt: u32) -> Duration {
 pub fn prevent_app_nap() {
     let activity = NSProcessInfo::processInfo().beginActivityWithOptions_reason(
         NSActivityOptions::UserInitiatedAllowingIdleSystemSleep,
-        &NSString::from_str("Idle Deck mantém os jogos rodando em segundo plano"),
+        &NSString::from_str("Quati mantém os jogos rodando em segundo plano"),
     );
     // A atividade vale enquanto o objeto existir: mantém até o app fechar.
     std::mem::forget(activity);

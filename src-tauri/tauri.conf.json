@@ -1,6 +1,6 @@
 {
   "$schema": "https://schema.tauri.app/config/2",
-  "productName": "Idle Deck",
+  "productName": "Quati",
   "version": "0.1.0",
   "identifier": "app.idledeck.desktop",
   "build": {
@@ -34,6 +34,13 @@
       "icons/icon.icns"
     ],
     "category": "Game",
+    "linux": {
+      "deb": {
+        "conflicts": ["idle-deck"],
+        "replaces": ["idle-deck"],
+        "provides": ["idle-deck"]
+      }
+    },
     "windows": {
       "webviewInstallMode": {
         "type": "downloadBootstrapper",

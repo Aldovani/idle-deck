@@ -1,8 +1,8 @@
-// Idle Deck: estado de jogos conhecidos, para detectar queda dentro do jogo
+// Quati: estado de jogos conhecidos, para detectar queda dentro do jogo
 // (página carregada, mas o jogo desconectado ou parado esperando o jogador).
 //
 // Roda só no frame principal, antes dos scripts da página. Para cada site conhecido
-// define `window.__idleDeckJogo()`, que o Idle Deck consulta a cada 10s e devolve:
+// define `window.__idleDeckJogo()`, que o Quati consulta a cada 10s e devolve:
 //   "jogando"            no jogo, conectado ao servidor
 //   "entrando"           tela de login / carregando
 //   "tomada"             a conta foi aberta em outro lugar (o jogo parou de reconectar)

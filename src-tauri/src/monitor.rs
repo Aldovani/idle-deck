@@ -28,7 +28,7 @@ const CRASH_LOOP_COOLDOWN: Duration = Duration::from_secs(30 * 60);
 /// Quanto tempo a conta precisa ficar de pé para contar como recuperada. Evita
 /// "voltou" falso quando a página recarrega mas o jogo continua fora.
 const RECOVER_AFTER: Duration = Duration::from_secs(60);
-/// Status em que o Idle Deck não resolve sozinho (vêm de `jogo.rs`).
+/// Status em que o Quati não resolve sozinho (vêm de `jogo.rs`).
 const NEEDS_USER: &[&str] = &["taken", "blocked", "login"];
 
 /// Quanto tempo fora do ar antes de avisar. Em desenvolvimento dá para
@@ -171,7 +171,7 @@ impl Monitor {
                     (
                         id.clone(),
                         "{name} está fora do ar".into(),
-                        format!("Há {away}: {why}. O Idle Deck continua tentando sozinho."),
+                        format!("Há {away}: {why}. O Quati continua tentando sozinho."),
                     )
                 });
             }

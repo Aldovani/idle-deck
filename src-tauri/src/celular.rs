@@ -76,7 +76,7 @@ fn pedido(destino: &Destino, titulo: &str, corpo: &str) -> (Url, Value) {
     match destino {
         Destino::Discord(url) => (
             url.clone(),
-            json!({ "username": "Idle Deck", "content": format!("**{titulo}**\n{corpo}") }),
+            json!({ "username": "Quati", "content": format!("**{titulo}**\n{corpo}") }),
         ),
         Destino::Slack(url) => (url.clone(), json!({ "text": format!("*{titulo}*\n{corpo}") })),
         Destino::Telegram { url, chat } => (url.clone(), json!({ "chat_id": chat, "text": format!("{titulo}\n{corpo}") })),
@@ -149,7 +149,7 @@ pub async fn mandar_para(link: &str, titulo: &str, corpo: &str) -> Result<(), St
 
 /// Manda uma mensagem de teste para o link (ainda não salvo) e diz se chegou.
 pub async fn testar(link: &str) -> Result<(), String> {
-    mandar_para(link, "Idle Deck conectado", "Os avisos das contas vão chegar aqui.").await
+    mandar_para(link, "Quati conectado", "Os avisos das contas vão chegar aqui.").await
 }
 
 #[cfg(test)]
