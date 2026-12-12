@@ -752,6 +752,16 @@ fn reload_account(app: AppHandle, id: String) -> Result<(), String> {
         .ok_or_else(|| "conta não encontrada".to_string())
 }
 
+/// Volta a conta para o endereço salvo (o jogo pode ter ido para outra página).
+#[tauri::command]
+fn inicio_conta(app: AppHandle, id: String) -> Result<(), String> {
+    let url = normalize_url(&account_url(&app, &id).ok_or("conta não encontrada")?)?;
+    let wv = app.get_webview(&webview_label(&id)).ok_or("A conta está pausada")?;
+    wv.navigate(url).map_err(|e| e.to_string())?;
+    app.state::<Scheduler>().touch(&id);
+    Ok(())
+}
+
 #[tauri::command]
 fn reload_all_accounts(app: AppHandle) {
     reload_all(&app);
@@ -1238,6 +1248,7 @@ pub fn run() {
             add_account,
             remove_account,
             reload_account,
+            inicio_conta,
             reload_all_accounts,
             set_all_muted,
             shortcut,
