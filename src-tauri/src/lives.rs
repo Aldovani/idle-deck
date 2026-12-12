@@ -326,6 +326,7 @@ fn ler_pontos(app: &AppHandle) {
             if pontos.is_empty() {
                 return;
             }
+            handle.state::<crate::pontos::Pontos>().registrar(&id, &pontos);
             let lives = handle.state::<Lives>();
             let mut mapa = lives.0.lock().unwrap();
             let e = mapa.entry(id.clone()).or_insert_with(|| Estado {

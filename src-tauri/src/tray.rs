@@ -2,14 +2,14 @@
 //!
 //! - Fechar a janela esconde o app na bandeja: as contas continuam rodando.
 //! - Menu da bandeja: mostrar, cada conta com o status (clicar abre a conta),
-//!   recarregar todas, abrir com o sistema, exportar/importar, sair. A dica do
+//!   os grupos (marcado = ativo; clicar desativa ou ativa), recarregar todas, abrir com o sistema, exportar/importar, sair. A dica do
 //!   ícone resume quantas contas estão no ar.
 //! - Quando aberto pelo sistema (login), o app vai para a bandeja logo após abrir.
 
 use std::{sync::Mutex, thread, time::Duration};
 
 use tauri::{
-    menu::{CheckMenuItem, Menu, MenuItem, PredefinedMenuItem},
+    menu::{CheckMenuItem, Menu, MenuItem, PredefinedMenuItem, Submenu},
     tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent},
     AppHandle, Manager, Wry,
 };
@@ -47,6 +47,46 @@ pub fn show_main(app: &AppHandle) {
 
 /// Item do menu de uma conta: `conta:<id>`.
 const ID_CONTA: &str = "conta:";
+/// Item do menu de um grupo (aba): `grupo:<id>`.
+const ID_GRUPO: &str = "grupo:";
+
+/// Um grupo no menu: id, texto e se está ativo.
+type Grupo = (String, String, bool);
+
+/// O que o menu mostra (só refaz quando muda).
+#[derive(Clone, Default, PartialEq)]
+struct Conteudo {
+    contas: Vec<(String, String)>,
+    grupos: Vec<Grupo>,
+}
+
+/// Texto de um grupo no menu: "Lives (3 contas, desativado)".
+fn texto_grupo(nome: &str, contas: usize, ativo: bool) -> String {
+    let qtd = match contas {
+        0 => "nenhuma conta".to_string(),
+        1 => "1 conta".to_string(),
+        n => format!("{n} contas"),
+    };
+    format!("{nome} ({qtd}{})", if ativo { "" } else { ", desativado" })
+}
+
+/// Os grupos com quantas contas cada um tem.
+fn grupos(app: &AppHandle) -> Vec<Grupo> {
+    let state = app.state::<crate::AppState>();
+    let settings = state.settings.lock().unwrap();
+    let accounts = state.accounts.lock().unwrap();
+    let abas = crate::abas::lista(&settings);
+    abas.iter()
+        .map(|a| {
+            let n = accounts.iter().filter(|c| crate::abas::da_conta(&c.aba, &abas) == a.id).count();
+            (a.id.clone(), texto_grupo(&a.nome, n, !a.desativada), !a.desativada)
+        })
+        .collect()
+}
+
+fn conteudo(app: &AppHandle) -> Conteudo {
+    Conteudo { contas: linhas(app), grupos: grupos(app) }
+}
 /// De quanto em quanto tempo o menu confere se algo mudou.
 const CONFERIR: Duration = Duration::from_secs(2);
 
@@ -95,14 +135,20 @@ fn linhas(app: &AppHandle) -> Vec<(String, String)> {
         .collect()
 }
 
-fn montar(app: &AppHandle, contas: &[(String, String)]) -> tauri::Result<Menu<Wry>> {
+fn montar(app: &AppHandle, c: &Conteudo) -> tauri::Result<Menu<Wry>> {
     let menu = Menu::new(app)?;
     menu.append(&MenuItem::with_id(app, "show", "Mostrar Idle Deck", true, None::<&str>)?)?;
-    if !contas.is_empty() {
+    if !c.contas.is_empty() {
         menu.append(&PredefinedMenuItem::separator(app)?)?;
-        for (id, l) in contas {
+        for (id, l) in &c.contas {
             menu.append(&MenuItem::with_id(app, format!("{ID_CONTA}{id}"), l, true, None::<&str>)?)?;
         }
+        // Marcado = ativo. Desativar fecha as contas abertas do grupo; ativar reabre.
+        let sub = Submenu::with_id(app, "grupos", "Grupos (marcado = ativo)", true)?;
+        for (id, texto, ativo) in &c.grupos {
+            sub.append(&CheckMenuItem::with_id(app, format!("{ID_GRUPO}{id}"), texto, true, *ativo, None::<&str>)?)?;
+        }
+        menu.append(&sub)?;
     }
     menu.append(&PredefinedMenuItem::separator(app)?)?;
     menu.append(&MenuItem::with_id(app, "reload_all", "Recarregar todas as contas", true, None::<&str>)?)?;
@@ -125,11 +171,11 @@ fn montar(app: &AppHandle, contas: &[(String, String)]) -> tauri::Result<Menu<Wr
 
 /// Último conteúdo mostrado no menu (só refaz quando muda).
 #[derive(Default)]
-struct Bandeja(Mutex<Option<Vec<(String, String)>>>);
+struct Bandeja(Mutex<Option<Conteudo>>);
 
 /// Refaz o menu e a dica do ícone se as contas ou os status mudaram.
 fn atualizar(app: &AppHandle) {
-    let atual = linhas(app);
+    let atual = conteudo(app);
     {
         let bandeja = app.state::<Bandeja>();
         let mut ultimo = bandeja.0.lock().unwrap();
@@ -148,7 +194,7 @@ fn atualizar(app: &AppHandle) {
             }
             Err(e) => eprintln!("[idle-deck] não consegui montar o menu da bandeja: {e}"),
         }
-        let _ = tray.set_tooltip(Some(resumo(&atual)));
+        let _ = tray.set_tooltip(Some(resumo(&atual.contas)));
     });
 }
 
@@ -156,6 +202,25 @@ fn atualizar(app: &AppHandle) {
 fn refazer(app: &AppHandle) {
     *app.state::<Bandeja>().0.lock().unwrap() = None;
     atualizar(app);
+}
+
+/// Clique num grupo: desativa o que está ativo e ativa o desativado. Abrir as
+/// contas não pode rodar na thread principal (a dos menus).
+fn alternar_grupo(app: &AppHandle, id: String) {
+    let desativado = {
+        let state = app.state::<crate::AppState>();
+        let settings = state.settings.lock().unwrap();
+        crate::abas::lista(&settings).iter().find(|a| a.id == id).map(|a| a.desativada)
+    };
+    let Some(desativado) = desativado else { return };
+    let app = app.clone();
+    tauri::async_runtime::spawn(async move {
+        if let Err(e) = crate::abas::ativar_aba(app.clone(), id, desativado).await {
+            eprintln!("[idle-deck] não consegui mudar o grupo: {e}");
+        }
+        // O GTK já trocou a marca do item: refaz com o estado de verdade.
+        refazer(&app);
+    });
 }
 
 /// "Abrir com o sistema" nas configurações: liga/desliga (`ligar`) ou só
@@ -172,12 +237,12 @@ pub fn abrir_com_sistema(app: AppHandle, ligar: Option<bool>) -> Result<bool, St
 
 pub fn setup(app: &AppHandle) -> tauri::Result<()> {
     app.manage(Bandeja::default());
-    let atual = linhas(app);
+    let atual = conteudo(app);
     let menu = montar(app, &atual)?;
     *app.state::<Bandeja>().0.lock().unwrap() = Some(atual.clone());
 
     let mut builder = TrayIconBuilder::with_id("main")
-        .tooltip(resumo(&atual))
+        .tooltip(resumo(&atual.contas))
         .menu(&menu)
         .show_menu_on_left_click(false)
         .on_menu_event(move |app, event| match event.id().as_ref() {
@@ -208,6 +273,8 @@ pub fn setup(app: &AppHandle) -> tauri::Result<()> {
             id => {
                 if let Some(conta) = id.strip_prefix(ID_CONTA) {
                     crate::monitor::abrir(app, Some(conta.to_string()));
+                } else if let Some(grupo) = id.strip_prefix(ID_GRUPO) {
+                    alternar_grupo(app, grupo.to_string());
                 }
             }
         })
@@ -256,5 +323,12 @@ mod tests {
             "Idle Deck · 1 no ar · 1 tentando voltar · 1 precisa de você · 2 pausadas"
         );
         assert_eq!(resumo(&[]), "Idle Deck");
+    }
+
+    #[test]
+    fn texto_do_grupo() {
+        assert_eq!(texto_grupo("Jogos", 3, true), "Jogos (3 contas)");
+        assert_eq!(texto_grupo("Lives", 1, false), "Lives (1 conta, desativado)");
+        assert_eq!(texto_grupo("Nova", 0, true), "Nova (nenhuma conta)");
     }
 }

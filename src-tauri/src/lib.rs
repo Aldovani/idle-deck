@@ -35,6 +35,7 @@ mod lives;
 mod memoria;
 mod monitor;
 mod pausa;
+mod pontos;
 mod resumo;
 mod retomar;
 mod schedule;
@@ -703,6 +704,7 @@ fn remove_account(app: AppHandle, id: String) -> Result<(), String> {
     app.state::<Jogo>().forget(&id);
     app.state::<Scheduler>().forget(&id);
     app.state::<historico::Historico>().forget(&id);
+    app.state::<pontos::Pontos>().forget(&id);
     app.state::<disponibilidade::Disponibilidade>().forget(&id);
     app.state::<LastStatus>().0.lock().unwrap().remove(&id);
     if let Some(wv) = app.get_webview(&webview_label(&id)) {
@@ -1280,6 +1282,7 @@ pub fn run() {
 
             app.manage(LastStatus::default());
             app.manage(historico::Historico::new(data_dir.join("historico.json")));
+            app.manage(pontos::Pontos::new(data_dir.join("pontos.json")));
             app.manage(disponibilidade::Disponibilidade::new(data_dir.join("disponibilidade.json")));
             app.manage(memoria::Memoria::default());
             app.manage(pausa::Pausa::default());
