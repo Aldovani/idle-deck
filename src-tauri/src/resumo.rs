@@ -1,6 +1,7 @@
 //! Resumo diário no celular: num horário escolhido, uma mensagem com como cada
 //! conta passou as últimas 24 h (tempo no ar, quedas, a maior delas) e como
-//! está agora. Usa o mesmo link dos avisos (`celular.rs`).
+//! está agora, e nas lives da Twitch quantos pontos de canal rendeu. Usa o mesmo
+//! link dos avisos (`celular.rs`).
 //!
 //! Manda uma vez por dia: a data do último envio fica nas configurações, então
 //! reabrir o app não repete. Se o app estava fechado no horário, manda ao abrir.
@@ -10,7 +11,7 @@ use std::{thread, time::Duration};
 use chrono::{NaiveDateTime, NaiveTime};
 use tauri::{AppHandle, Manager};
 
-use crate::{disponibilidade::Disponibilidade, historico::Historico, AppState};
+use crate::{disponibilidade::Disponibilidade, historico::Historico, pontos::Pontos, AppState};
 
 const CONFERIR: Duration = Duration::from_secs(30);
 
@@ -42,6 +43,8 @@ fn porcentagem(ligada: u64, fora: u64) -> String {
 struct Dia<'a> {
     nome: &'a str,
     paused: bool,
+    /// Por que está fechada, quando não foi na mão ("canal offline", "grupo desativado").
+    fechada_por: Option<&'a str>,
     /// Segundos aberta e fora do ar nas últimas 24 h.
     ligada: u64,
     fora: u64,
@@ -54,7 +57,10 @@ struct Dia<'a> {
 
 fn linha(d: &Dia) -> String {
     if d.paused {
-        return format!("⏸ {}: pausada", d.nome);
+        return match d.fechada_por {
+            Some(motivo) => format!("⏸ {}: fechada, {motivo}", d.nome),
+            None => format!("⏸ {}: pausada", d.nome),
+        };
     }
     // A pior entre o dia (até 5% fora é amarelo) e o status de agora.
     let pelo_dia = match () {
@@ -94,30 +100,45 @@ fn linha(d: &Dia) -> String {
 
 /// Título e corpo do resumo de todas as contas.
 pub fn montar(app: &AppHandle) -> (String, String) {
-    let contas: Vec<(String, String, bool)> = app
+    let contas: Vec<(String, String, bool, Option<&str>)> = app
         .state::<AppState>()
         .accounts
         .lock()
         .unwrap()
         .iter()
-        .map(|a| (a.id.clone(), a.name.clone(), a.paused))
+        .map(|a| {
+            let por = if a.grupo_pausada {
+                Some("grupo desativado")
+            } else if a.offline_pausada {
+                Some("canal offline")
+            } else {
+                None
+            };
+            (a.id.clone(), a.name.clone(), a.paused, por)
+        })
         .collect();
     let disp = app.state::<Disponibilidade>();
     let hist = app.state::<Historico>();
+    let pontos = app.state::<Pontos>();
     let linhas: Vec<String> = contas
         .iter()
-        .map(|(id, nome, paused)| {
+        .map(|(id, nome, paused, por)| {
             let r = disp.resumo(id);
             let (quedas, maior) = hist.dia(id);
-            linha(&Dia {
+            let l = linha(&Dia {
                 nome,
                 paused: *paused,
+                fechada_por: *por,
                 ligada: r.ligada_24h,
                 fora: r.fora_24h,
                 quedas,
                 maior: maior.as_ref().map(|(ms, s)| (Duration::from_millis(*ms), s.as_str())),
                 agora: crate::status_atual(app, id),
-            })
+            });
+            match pontos.dia(id) {
+                Some(p) => format!("{l} · {}", p.texto()),
+                None => l,
+            }
         })
         .collect();
     let corpo = if linhas.is_empty() { "Nenhuma conta.".into() } else { linhas.join("\n") };
@@ -180,7 +201,7 @@ mod tests {
     }
 
     fn dia<'a>(nome: &'a str) -> Dia<'a> {
-        Dia { nome, paused: false, ligada: 86400, fora: 0, quedas: 0, maior: None, agora: Some("ok") }
+        Dia { nome, paused: false, fechada_por: None, ligada: 86400, fora: 0, quedas: 0, maior: None, agora: Some("ok") }
     }
 
     #[test]
@@ -197,6 +218,8 @@ mod tests {
             "🔴 Conta 3: 65,2% no ar, 1 queda (8h20, aberta em outro lugar). Agora: aberta em outro lugar"
         );
         assert_eq!(linha(&Dia { paused: true, ..dia("Dorme") }), "⏸ Dorme: pausada");
+        let d = Dia { paused: true, fechada_por: Some("canal offline"), ..dia("Gaules") };
+        assert_eq!(linha(&d), "⏸ Gaules: fechada, canal offline");
         // Fora agora, mas o dia foi bom: amarelo; dia ruim e tentando voltar: vermelho.
         let d = Dia { agora: Some("retrying"), ..dia("A") };
         assert!(linha(&d).starts_with("🟡 A: 100% no ar"));
