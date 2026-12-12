@@ -172,3 +172,7 @@ Remover uma conta pelo app apaga também a sessão dela.
 - Login com Google pode ser bloqueado em navegadores embutidos.
 - A queda *dentro do jogo* (página no ar, jogo desconectado) só é detectada no pokeidle.io, porque depende de como cada jogo mostra isso. Nos outros sites vale só a recuperação da página.
 - Cada conta é um processo WebKit, com uns 150–400 MB de RAM cada.
+
+## Licença
+
+[MIT](LICENSE).

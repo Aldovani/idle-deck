@@ -1,7 +1,8 @@
 [package]
 name = "idle-deck"
-version = "0.1.0"
+version = "0.1.1"
 description = "Navegador multi-conta para jogos idle"
+license = "MIT"
 edition = "2021"
 
 [lib]
