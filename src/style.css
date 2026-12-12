@@ -347,6 +347,7 @@ body.recolhida .topo-lateral > :not(#lateral-btn) { display: none; }
 }
 .cartao:hover { border-color: var(--border-strong); }
 .cartao.selecionado { background: var(--bg-selected); border-color: var(--border-selected); }
+.cartao .solta { color: var(--accent); display: inline-flex; flex: none; }
 .cartao.dragging { opacity: 0.7; border-color: var(--accent); cursor: grabbing; }
 .cartao.dragging.saindo { opacity: 0.4; border-style: dashed; }
 
@@ -680,7 +681,7 @@ body.recolhida .topo-lateral > :not(#lateral-btn) { display: none; }
 
 .acoes {
   display: grid;
-  grid-template-columns: repeat(3, 1fr);
+  grid-template-columns: repeat(4, 1fr);
   border: 1px solid var(--border-default);
   border-radius: 10px;
   overflow: hidden;
