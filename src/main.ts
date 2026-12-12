@@ -13,9 +13,6 @@ import {
   ChevronDown,
   ChevronRight,
   Clock,
-  Columns2,
-  Columns3,
-  Columns4,
   Copy,
   Cpu,
   Download,
@@ -23,13 +20,16 @@ import {
   GripVertical,
   Info,
   Keyboard,
+  AppWindow,
   LayoutGrid,
+  LayoutTemplate,
   MemoryStick,
   Minus,
   Moon,
   PanelLeft,
   PanelLeftClose,
   PanelLeftOpen,
+  PanelRight,
   Pause,
   Power,
   PowerOff,
@@ -38,7 +38,6 @@ import {
   Plus,
   RefreshCw,
   RotateCw,
-  Rows3,
   Settings as SettingsIcon,
   Smartphone,
   Square,
@@ -143,9 +142,6 @@ const ICONS = {
   "chevron-down": ChevronDown,
   "chevron-right": ChevronRight,
   clock: Clock,
-  "columns-2": Columns2,
-  "columns-3": Columns3,
-  "columns-4": Columns4,
   copy: Copy,
   cpu: Cpu,
   download: Download,
@@ -153,13 +149,16 @@ const ICONS = {
   "grip-vertical": GripVertical,
   info: Info,
   keyboard: Keyboard,
+  "app-window": AppWindow,
   "layout-grid": LayoutGrid,
+  "layout-template": LayoutTemplate,
   "memory-stick": MemoryStick,
   minus: Minus,
   moon: Moon,
   "panel-left": PanelLeft,
   "panel-left-close": PanelLeftClose,
   "panel-left-open": PanelLeftOpen,
+  "panel-right": PanelRight,
   pause: Pause,
   power: Power,
   "power-off": PowerOff,
@@ -168,7 +167,6 @@ const ICONS = {
   plus: Plus,
   "refresh-cw": RefreshCw,
   "rotate-cw": RotateCw,
-  "rows-3": Rows3,
   settings: SettingsIcon,
   smartphone: Smartphone,
   square: Square,
@@ -233,7 +231,6 @@ const addPrefixo = $<HTMLSpanElement>("add-prefixo");
 const addDica = $<HTMLParagraphElement>("add-dica");
 const addDicaTexto = $<HTMLSpanElement>("add-dica-texto");
 const addBtn = $<HTMLButtonElement>("add-btn");
-const gridBtn = $<HTMLButtonElement>("grid-btn");
 const editForm = $<HTMLFormElement>("edit-form");
 const editName = $<HTMLInputElement>("edit-name");
 const editReload = $<HTMLSelectElement>("edit-reload");
@@ -270,8 +267,8 @@ const grupoAtivo = $<HTMLInputElement>("grupo-ativo");
 const muteAllBtn = $<HTMLButtonElement>("mute-all-btn");
 const reloadAllBtn = $<HTMLButtonElement>("reload-all-btn");
 const updateBtn = $<HTMLButtonElement>("update-btn");
-const layoutSel = $<HTMLSelectElement>("layout-sel");
-const layoutWrap = $<HTMLLabelElement>("layout-wrap");
+const modosEl = $<HTMLDivElement>("modos");
+const modoBtns = [...modosEl.querySelectorAll<HTMLButtonElement>("button[data-modo]")];
 const totalEl = $<HTMLSpanElement>("total");
 const totalMem = $<HTMLSpanElement>("total-mem");
 const totalCpu = $<HTMLSpanElement>("total-cpu");
@@ -311,7 +308,6 @@ let grupoEditando: string | null = null;
 const isMac = /Mac|iPhone|iPad/.test(navigator.platform || navigator.userAgent);
 const MOD = isMac ? "⌘" : "Ctrl";
 for (const el of document.querySelectorAll<HTMLElement>("kbd.mod")) el.textContent = MOD;
-gridBtn.title = `Voltar para a grade (${MOD}+0)`;
 reloadAllBtn.title = `Recarregar todas (${MOD}+Shift+R)`;
 
 // ------------------------------------------------------------ utilidades
@@ -759,8 +755,7 @@ function render() {
   grupoBtn.title = desativado
     ? `Ativar o grupo “${abaAtual.nome}” (abre as contas que ele fechou)`
     : `Desativar o grupo “${abaAtual.nome}”: fecha as contas desta aba (não gastam memória nem CPU) até ativar de novo`;
-  gridBtn.hidden = focused === null;
-  layoutWrap.hidden = focused !== null || nAba < 2;
+  renderModos(daAba);
   muteAllBtn.hidden = reloadAllBtn.hidden = n < 2;
   const allMuted = accounts.every((a) => a.muted);
   muteAllBtn.replaceChildren(icon(allMuted ? "volume-2" : "volume-x", 16));
@@ -1487,31 +1482,66 @@ $<HTMLButtonElement>("avisos-cancel").addEventListener("click", fecharPainel);
 async function loadSettings() {
   settings = (await call<Settings>("get_settings")) ?? settings;
   renderNotifyBtn();
-  layoutSel.value = settings.layout;
-  renderLayoutIcon();
   render();
 }
 
-/** O ícone do botão de arrumação acompanha a opção escolhida. */
-const LAYOUT_ICON: Record<string, IconName> = {
-  auto: "layout-grid",
-  linha: "columns-4",
-  "colunas-1": "rows-3",
-  "colunas-2": "columns-2",
-  "colunas-3": "columns-3",
-  "colunas-4": "columns-4",
-  destaque: "panel-left",
+// ------------------------------------------------------------ arrumação (barra de baixo)
+
+/**
+ * Dashboard, Grade e Destaque são o layout salvo; Foco é uma conta expandida
+ * ocupando a janela (o mesmo que Ctrl+1…9). Layouts antigos (lado a lado,
+ * colunas) continuam valendo até escolher outro: nenhum botão fica marcado.
+ */
+type Modo = "dashboard" | "auto" | "destaque" | "foco";
+const MODO_TITULO: Record<Modo, string> = {
+  dashboard: "Dashboard: a primeira conta grande em cima, as outras embaixo",
+  auto: "Grade: todas do mesmo tamanho",
+  destaque: "Destaque: a primeira conta grande à esquerda, as outras empilhadas à direita",
+  foco: `Foco: uma conta ocupa a janela (${MOD}+1…9 escolhe qual; ${MOD}+0 volta)`,
 };
-function renderLayoutIcon() {
-  layoutWrap.firstElementChild!.replaceWith(icon(LAYOUT_ICON[layoutSel.value] ?? "layout-grid", 14));
+/** A última conta em foco, para o botão Foco voltar nela. */
+let ultimoFoco: string | null = null;
+
+function modoAtual(): Modo | null {
+  if (focused !== null) return "foco";
+  const l = settings.layout;
+  return l === "dashboard" || l === "auto" || l === "destaque" ? l : null;
 }
 
-layoutSel.addEventListener("change", async () => {
-  const layout = layoutSel.value;
-  if ((await call("set_layout", { layout })) !== undefined) settings.layout = layout;
-  else layoutSel.value = settings.layout;
-  renderLayoutIcon();
-});
+function contaParaFoco(daAba: Account[]): Account | undefined {
+  const abertas = daAba.filter((a) => !a.paused);
+  return abertas.find((a) => a.id === ultimoFoco) ?? abertas[0];
+}
+
+function renderModos(daAba: Account[]) {
+  if (focused !== null) ultimoFoco = focused;
+  modosEl.hidden = daAba.length < 2 && focused === null;
+  const atual = modoAtual();
+  for (const b of modoBtns) {
+    const modo = b.dataset.modo as Modo;
+    b.classList.toggle("ativo", modo === atual);
+    b.setAttribute("aria-pressed", String(modo === atual));
+    b.disabled = modo === "foco" && atual !== "foco" && !contaParaFoco(daAba);
+    b.title = MODO_TITULO[modo] + (b.disabled ? " (não há conta aberta nesta aba)" : "");
+  }
+}
+
+for (const b of modoBtns) {
+  b.addEventListener("click", async () => {
+    const modo = b.dataset.modo as Modo;
+    if (modo === "foco") {
+      const acc = focused === null ? contaParaFoco(contasDaAba()) : undefined;
+      if (acc) await setFocus(acc.id);
+      return;
+    }
+    if (settings.layout !== modo) {
+      if ((await call("set_layout", { layout: modo })) === undefined) return;
+      settings.layout = modo;
+    }
+    if (focused !== null) await setFocus(null);
+    else render();
+  });
+}
 
 async function refresh() {
   accounts = (await call<Account[]>("list_accounts")) ?? [];
@@ -1782,8 +1812,6 @@ form.addEventListener("submit", async (e) => {
 });
 
 // ------------------------------------------------------------ barra de baixo
-
-gridBtn.addEventListener("click", () => setFocus(null));
 
 $<HTMLButtonElement>("import-btn").addEventListener("click", () => call("importar_contas"));
 

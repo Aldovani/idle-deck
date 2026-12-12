@@ -11,11 +11,13 @@ pub enum Layout {
     Colunas(usize),
     /// A primeira conta grande à esquerda; as outras empilhadas à direita.
     Destaque,
+    /// A primeira conta grande em cima; as outras lado a lado embaixo (até 4 por linha).
+    Dashboard,
 }
 
 /// Nomes aceitos (os mesmos do seletor em `index.html`).
 #[cfg(test)]
-pub const NAMES: &[&str] = &["auto", "linha", "colunas-1", "colunas-2", "colunas-3", "colunas-4", "destaque"];
+pub const NAMES: &[&str] = &["auto", "linha", "colunas-1", "colunas-2", "colunas-3", "colunas-4", "destaque", "dashboard"];
 
 impl Layout {
     pub fn parse(name: &str) -> Option<Self> {
@@ -23,6 +25,7 @@ impl Layout {
             "auto" => Self::Auto,
             "linha" => Self::Linha,
             "destaque" => Self::Destaque,
+            "dashboard" => Self::Dashboard,
             _ => {
                 let n: usize = name.strip_prefix("colunas-")?.parse().ok()?;
                 if !(1..=4).contains(&n) {
@@ -78,6 +81,14 @@ pub fn cells(layout: Layout, n: usize, w: f64, h: f64, gap: f64) -> Vec<Rect> {
             cells.extend(grid(n - 1, 1, w - side_x, h, gap).into_iter().map(|r| Rect { x: r.x + side_x, ..r }));
             cells
         }
+        Layout::Dashboard if n == 1 => grid(1, 1, w, h, gap),
+        Layout::Dashboard => {
+            let main_h = ((h - gap) * 2.0 / 3.0).round();
+            let baixo_y = main_h + gap;
+            let mut cells = vec![Rect { x: 0.0, y: 0.0, w: w.max(1.0), h: main_h.max(1.0) }];
+            cells.extend(grid(n - 1, (n - 1).min(4), w, h - baixo_y, gap).into_iter().map(|r| Rect { y: r.y + baixo_y, ..r }));
+            cells
+        }
     }
 }
 
@@ -127,6 +138,15 @@ mod tests {
         assert_eq!(c[2], Rect { x: 800.0, y: 400.0, w: 400.0, h: 400.0 });
         // Uma conta só ocupa tudo.
         assert_eq!(cells(Layout::Destaque, 1, W, H, 0.0)[0], Rect { x: 0.0, y: 0.0, w: W, h: H });
+    }
+
+    #[test]
+    fn dashboard_principal_em_cima_e_resto_embaixo() {
+        let c = cells(Layout::Dashboard, 3, W, 900.0, 0.0);
+        assert_eq!(c[0], Rect { x: 0.0, y: 0.0, w: W, h: 600.0 });
+        assert_eq!(c[1], Rect { x: 0.0, y: 600.0, w: 600.0, h: 300.0 });
+        assert_eq!(c[2], Rect { x: 600.0, y: 600.0, w: 600.0, h: 300.0 });
+        assert_eq!(cells(Layout::Dashboard, 1, W, H, 0.0)[0], Rect { x: 0.0, y: 0.0, w: W, h: H });
     }
 
     #[test]

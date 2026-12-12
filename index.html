@@ -427,22 +427,12 @@
 
     <footer class="barra" id="barra">
       <div class="esquerda">
-        <label class="arrumacao" id="layout-wrap" title="Arrumação das contas na janela">
-          <i data-icon="layout-grid"></i>
-          <select id="layout-sel">
-            <option value="auto">Automático</option>
-            <option value="linha">Lado a lado</option>
-            <option value="colunas-1">1 coluna</option>
-            <option value="colunas-2">2 colunas</option>
-            <option value="colunas-3">3 colunas</option>
-            <option value="colunas-4">4 colunas</option>
-            <option value="destaque">Destaque</option>
-          </select>
-          <i data-icon="chevron-down" class="seta"></i>
-        </label>
-        <button type="button" id="grid-btn" class="grade" title="Voltar para a grade (Ctrl+0)" hidden>
-          <i data-icon="layout-grid"></i>Grade<kbd class="mod">Ctrl</kbd><kbd>0</kbd>
-        </button>
+        <div class="modos" id="modos" role="group" aria-label="Arrumação das contas">
+          <button type="button" class="icone" data-modo="dashboard"><i data-icon="layout-template"></i></button>
+          <button type="button" class="icone" data-modo="auto"><i data-icon="layout-grid"></i></button>
+          <button type="button" class="icone" data-modo="destaque"><i data-icon="panel-right"></i></button>
+          <button type="button" class="icone" data-modo="foco"><i data-icon="app-window"></i></button>
+        </div>
       </div>
       <div class="direita">
         <span class="total" id="total" hidden>
