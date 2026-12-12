@@ -10,7 +10,9 @@
 //!   `CHECK_EVERY`. Com a opção "fechar quando offline", a página fecha quando a
 //!   live acaba (não gasta memória nem CPU) e abre de novo quando volta. Abrir na
 //!   mão um canal offline vale até a próxima live acabar.
-//! - **pontos** (só Twitch): lidos da página e mostrados no cartão.
+//! - **pontos**: na Twitch, lidos da página; na Kick, pedidos pela página à API
+//!   do site (`/api/v2/channels/<canal>/points`, com a sessão logada). Mostrados
+//!   no cartão e somados no resumo do dia.
 
 use std::{
     collections::HashMap,
@@ -141,6 +143,22 @@ pub fn sessao(acc: &Account) -> String {
 /// Saldo de pontos do canal na Twitch ("" se não aparece).
 const PONTOS_JS: &str = r#"(function(){try{var e=document.querySelector('[data-test-selector="copo-balance-string"]');return e?e.textContent.trim():''}catch(e){return ''}})()"#;
 
+/// Na Kick o saldo não fica escrito na página: pede à API do site com a sessão
+/// logada (o token fica no cookie `session_token`). O pedido é assíncrono, então
+/// devolve o saldo do pedido anterior ("" na primeira vez ou se não deu).
+fn pontos_kick_js(canal: &str) -> String {
+    let canal = serde_json::to_string(canal).unwrap_or_default();
+    format!(
+        r#"(function(){{try{{var c={canal},k='__idleDeckPontos',a=window[k]||{{}},r=a.canal===c?a.saldo:'';
+var t=(document.cookie.match(/(?:^|; )session_token=([^;]*)/)||[])[1],h={{'Accept':'application/json'}};
+if(t)h['Authorization']='Bearer '+decodeURIComponent(t);
+fetch('/api/v2/channels/'+encodeURIComponent(c)+'/points',{{credentials:'include',headers:h}})
+.then(function(x){{return x.ok?x.json():null}})
+.then(function(j){{var p=j&&(j.data&&j.data.points!=null?j.data.points:j.points);window[k]={{canal:c,saldo:typeof p==='number'&&p>=0?String(Math.floor(p)):''}}}})
+.catch(function(){{}});return r}}catch(e){{return ''}}}})()"#
+    )
+}
+
 const CHECK_EVERY: Duration = Duration::from_secs(120);
 const PONTOS_EVERY: Duration = Duration::from_secs(60);
 const TIMEOUT: Duration = Duration::from_secs(15);
@@ -154,7 +172,7 @@ pub struct Estado {
     pub site: &'static str,
     /// `None`: ainda não conferiu (ou a checagem falhou).
     pub ao_vivo: Option<bool>,
-    /// Saldo de pontos como a Twitch mostra ("12,3 mil"); vazio se não deu para ler.
+    /// Saldo de pontos ("12,3 mil"); vazio se não deu para ler.
     pub pontos: String,
 }
 
@@ -325,39 +343,55 @@ fn marcar_offline(app: &AppHandle, id: &str, offline: bool) {
     }
 }
 
-/// Lê o saldo de pontos das lives da Twitch abertas.
+/// Lê o saldo de pontos das lives abertas.
 fn ler_pontos(app: &AppHandle) {
-    let ids: Vec<String> = {
+    let lives: Vec<(String, Site, String)> = {
         let state = app.state::<AppState>();
         let accounts = state.accounts.lock().unwrap();
         accounts
             .iter()
-            .filter(|a| !a.paused && matches!(canal(&a.url), Some((Site::Twitch, _))))
-            .map(|a| a.id.clone())
+            .filter(|a| !a.paused)
+            .filter_map(|a| canal(&a.url).map(|(s, c)| (a.id.clone(), s, c)))
             .collect()
     };
-    for id in ids {
+    for (id, site, canal) in lives {
         let Some(wv) = app.get_webview(&webview_label(&id)) else { continue };
+        let js = match site {
+            Site::Twitch => PONTOS_JS.to_string(),
+            Site::Kick => pontos_kick_js(&canal),
+        };
         let handle = app.clone();
-        let _ = wv.eval_with_callback(PONTOS_JS, move |json| {
-            let pontos: String = serde_json::from_str(&json).unwrap_or_default();
-            // O botão some quando o chat está escondido (janela estreita): fica o último valor.
-            if pontos.is_empty() {
-                return;
-            }
-            handle.state::<crate::pontos::Pontos>().registrar(&id, &pontos);
+        let _ = wv.eval_with_callback(js, move |json| {
+            let lido: String = serde_json::from_str(&json).unwrap_or_default();
+            // Vazio: o botão some com o chat escondido (Twitch), não logado ou o
+            // canal sem pontos (Kick). Fica o último valor.
+            let Some(pontos) = mostrar_pontos(site, &lido) else { return };
+            handle.state::<crate::pontos::Pontos>().registrar(&id, &lido);
             let lives = handle.state::<Lives>();
             let mut mapa = lives.0.lock().unwrap();
             let e = mapa.entry(id.clone()).or_insert_with(|| Estado {
                 id: id.clone(),
-                site: Site::Twitch.nome(),
+                site: site.nome(),
                 ..Default::default()
             });
             if e.pontos != pontos {
-                e.pontos = pontos.chars().take(20).collect();
+                e.pontos = pontos;
                 emitir(&handle, e);
             }
         });
+    }
+}
+
+/// Como o cartão mostra o saldo lido: a Twitch já vem escrita ("12,3 mil"); a
+/// Kick vem como número ("15234" → "15,2 mil").
+fn mostrar_pontos(site: Site, lido: &str) -> Option<String> {
+    let lido = lido.trim();
+    if lido.is_empty() {
+        return None;
+    }
+    match site {
+        Site::Twitch => Some(lido.chars().take(20).collect()),
+        Site::Kick => crate::pontos::valor(lido).map(|(v, _)| crate::pontos::texto(v)),
     }
 }
 
@@ -462,6 +496,26 @@ mod tests {
         a.paused = false;
         assert_eq!(decidir(&a, Some(false), true), Acao::Recarregar);
         assert_eq!(decidir(&a, Some(true), true), Acao::Nada);
+    }
+
+    #[test]
+    fn pontos_no_cartao() {
+        assert_eq!(mostrar_pontos(Site::Twitch, "12,3 mil").as_deref(), Some("12,3 mil"));
+        assert_eq!(mostrar_pontos(Site::Kick, "15234").as_deref(), Some("15,2 mil"));
+        assert_eq!(mostrar_pontos(Site::Kick, "850").as_deref(), Some("850"));
+        assert_eq!(mostrar_pontos(Site::Kick, ""), None);
+        assert_eq!(mostrar_pontos(Site::Kick, "abc"), None);
+        assert_eq!(mostrar_pontos(Site::Twitch, " "), None);
+    }
+
+    #[test]
+    fn pontos_da_kick_pedem_o_canal_certo() {
+        let js = pontos_kick_js("gaules");
+        assert!(js.contains(r#"var c="gaules""#));
+        assert!(js.contains("/points"));
+        assert!(js.contains("session_token"));
+        // Nome estranho não quebra o script.
+        assert!(pontos_kick_js(r#"a"b"#).contains(r#"var c="a\"b""#));
     }
 
     #[test]
