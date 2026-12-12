@@ -203,6 +203,8 @@ kbd {
 }
 .aba:hover { background: var(--bg-hover); color: var(--text-primary); }
 .aba.ativa { background: var(--bg-raised); border-color: var(--border-default); color: var(--text-primary); cursor: default; }
+.aba.arrastando { background: var(--bg-raised); border-color: var(--accent); color: var(--text-primary); cursor: grabbing; }
+body.arrastando-aba, body.arrastando-aba * { cursor: grabbing !important; user-select: none; }
 .aba.alvo { background: var(--accent-soft); border-color: var(--accent); color: var(--text-primary); }
 .aba.desativada .nome { color: var(--text-tertiary); text-decoration: line-through; text-decoration-color: var(--text-tertiary); }
 .aba.desativada > .lucide { color: var(--text-tertiary); flex: none; }

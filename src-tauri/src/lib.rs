@@ -1271,6 +1271,7 @@ pub fn run() {
             abas::renomear_aba,
             abas::remover_aba,
             abas::set_aba_pausa,
+            abas::ordenar_abas,
             abas::set_aba,
             abas::mover_para_aba,
             lives::lives_estado,
