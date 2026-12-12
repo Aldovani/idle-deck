@@ -22,6 +22,7 @@ import {
   Focus,
   Gamepad2,
   House,
+  Globe,
   GripVertical,
   Info,
   Keyboard,
@@ -157,6 +158,7 @@ const ICONS = {
   download: Download,
   ellipsis: Ellipsis,
   "external-link": ExternalLink,
+  globe: Globe,
   focus: Focus,
   "gamepad-2": Gamepad2,
   house: House,
@@ -671,7 +673,7 @@ const contaAvatar = $<HTMLDivElement>("conta-avatar");
 const contaIniciais = $<HTMLSpanElement>("conta-iniciais");
 const contaDot = $<HTMLSpanElement>("conta-dot");
 const contaNome = $<HTMLHeadingElement>("conta-nome");
-const contaSub = $<HTMLDivElement>("conta-sub");
+const contaSub = $<HTMLSpanElement>("conta-sub");
 const contaChips = $<HTMLDivElement>("conta-chips");
 const contaAcoes = $<HTMLDivElement>("conta-acoes");
 const contaInicio = $<HTMLButtonElement>("conta-inicio");
@@ -692,6 +694,8 @@ const contaAutoTexto = $<HTMLSpanElement>("conta-auto-texto");
 const contaHist = $<HTMLOListElement>("conta-hist");
 const contaHistQtd = $<HTMLSpanElement>("conta-hist-qtd");
 const contaNoAr = $<HTMLElement>("conta-noar");
+const contaSite = $<HTMLSpanElement>("conta-site");
+const contaAtalho = $<HTMLSpanElement>("conta-atalho");
 const contaNoArPct = $<HTMLElement>("conta-noar-pct");
 const contaNoArSub = $<HTMLSpanElement>("conta-noar-sub");
 const contaNoAr7d = $<HTMLSpanElement>("conta-noar-7d");
@@ -783,6 +787,18 @@ async function carregarConta() {
   if (painel === "conta") renderConta();
 }
 
+/** "pokeidle.io" (sem "www."); live: "twitch.tv/canal". */
+function enderecoCurto(acc: Account) {
+  try {
+    const u = new URL(acc.url);
+    const host = u.hostname.replace(/^www\./, "");
+    const caminho = siteDe(acc) ? u.pathname.replace(/\/+$/, "") : "";
+    return host + caminho;
+  } catch {
+    return "";
+  }
+}
+
 function iniciais(nome: string) {
   const partes = nome.trim().split(/\s+/).filter(Boolean);
   const s = partes.length > 1 ? partes[0][0] + partes[1][0] : (partes[0] ?? "?").slice(0, 2);
@@ -840,8 +856,24 @@ function renderConta() {
       : "Iniciando";
   const desde = abertaDesde.get(acc.id);
   contaSub.textContent = estado + (!acc.paused && desde ? ` · aberta há ${formatDur(Date.now() - desde)}` : "");
-  contaSub.className = "sub " + (!acc.paused && st ? (STATUS_TONE[st.status] ?? "") : "");
+  contaSub.className = !acc.paused && st ? (STATUS_TONE[st.status] ?? "") : "";
   contaSub.title = st?.detail ? `${STATUS_LABEL[st.status]}: ${st.detail}` : "";
+  const endereco = enderecoCurto(acc);
+  contaSite.replaceChildren(...(endereco ? [icon("globe", 12), endereco] : []));
+  contaSite.title = acc.url;
+
+  // Ctrl+N: a posição da conta na aba (só as 9 primeiras têm atalho).
+  const n = contasDaAba().findIndex((a) => a.id === acc.id) + 1;
+  contaAtalho.hidden = acc.paused || n < 1 || n > 9;
+  if (!contaAtalho.hidden) {
+    const tecla = (t: string) => {
+      const k = document.createElement("kbd");
+      k.textContent = t;
+      return k;
+    };
+    contaAtalho.replaceChildren(tecla(MOD), tecla(String(n)));
+    contaAtalho.title = `${MOD}+${n} expande esta conta`;
+  }
 
   const chips: HTMLElement[] = [];
   if (contaHoje !== null && contaHoje > 0)
