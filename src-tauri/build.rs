@@ -1,7 +1,7 @@
 fn main() {
     // Builds de desenvolvimento (debug) usam outro identificador do app. Assim
     // ficam com pastas de dados próprias (~/.config/app.idledeck.desktop.dev etc.)
-    // e nunca tocam nas contas do Idle Deck instalado, mesmo rodando ao mesmo tempo.
+    // e nunca tocam nas contas do Quati instalado, mesmo rodando ao mesmo tempo.
     if std::env::var("PROFILE").as_deref() == Ok("debug") {
         let mut config: serde_json::Value = std::env::var("TAURI_CONFIG")
             .ok()

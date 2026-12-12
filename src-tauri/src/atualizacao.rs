@@ -77,8 +77,8 @@ pub async fn check(app: &AppHandle, manual: bool) -> Result<Option<String>, Stri
             if first_time || manual {
                 monitor::notify(
                     app,
-                    &format!("Idle Deck {version} disponível"),
-                    "Clique em ⬆ na barra do Idle Deck para atualizar (o app reinicia).",
+                    &format!("Quati {version} disponível"),
+                    "Clique em ⬆ na barra do Quati para atualizar (o app reinicia).",
                 );
             }
             Ok(Some(version))
@@ -86,7 +86,7 @@ pub async fn check(app: &AppHandle, manual: bool) -> Result<Option<String>, Stri
         Ok(None) => {
             if manual {
                 let current = app.package_info().version.to_string();
-                monitor::notify(app, "Idle Deck está atualizado", &format!("Você já está na versão {current}."));
+                monitor::notify(app, "Quati está atualizado", &format!("Você já está na versão {current}."));
             }
             Ok(None)
         }

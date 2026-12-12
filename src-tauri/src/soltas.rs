@@ -167,7 +167,7 @@ pub async fn soltar_conta(app: AppHandle, id: String) -> Result<(), String> {
         _ => None,
     };
     let mut builder = WindowBuilder::new(&app, janela_label(&id))
-        .title(format!("{nome} · Idle Deck"))
+        .title(format!("{nome} · Quati"))
         .min_inner_size(TAMANHO_MINIMO.0, TAMANHO_MINIMO.1);
     builder = match salva.filter(|g| na_tela(g, &telas(&app))) {
         Some(g) => builder.position(g.x, g.y).inner_size(g.w, g.h),

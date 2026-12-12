@@ -61,14 +61,19 @@ jobs:
         with:
           args: ${{ matrix.args }}
           tagName: v__VERSION__
-          releaseName: Idle Deck v__VERSION__
+          releaseName: Quati v__VERSION__
           releaseBody: |
             Baixe o instalador do seu sistema abaixo:
-            - **Windows**: `Idle.Deck_*_x64-setup.exe`
-            - **Linux**: `Idle.Deck_*_amd64.deb` (Ubuntu/Debian) ou `.AppImage`
-            - **macOS**: `Idle.Deck_*_universal.dmg`
+            - **Windows**: `Quati_*_x64-setup.exe`
+            - **Linux**: `Quati_*_amd64.deb` (Ubuntu/Debian) ou `.AppImage`
+            - **macOS**: `Quati_*_universal.dmg`
 
-            Quem já tem o Idle Deck recebe esta versão pelo botão ⬆ na barra.
+            Quem já tem o app recebe esta versão pelo botão ⬆ na barra.
+
+            **O Idle Deck agora se chama Quati.** As contas e os logins continuam onde estavam.
+            No Windows, a atualização instala o Quati ao lado do Idle Deck: depois de abrir o Quati,
+            desinstale o "Idle Deck" pelas Configurações do Windows **sem marcar** a opção de apagar
+            os dados do app (os dois usam a mesma pasta de contas).
           releaseDraft: true
           prerelease: false
 

@@ -36,6 +36,7 @@ mod memoria;
 mod monitor;
 mod pausa;
 mod pontos;
+mod renomear;
 mod resumo;
 mod retomar;
 mod schedule;
@@ -993,8 +994,8 @@ fn hide_to_tray(app: &AppHandle) {
         // Avisa uma vez, mesmo com as notificações de queda desligadas.
         monitor::notify(
             app,
-            "O Idle Deck continua rodando",
-            "As contas seguem ativas na bandeja do sistema. Para sair, use \"Sair do Idle Deck\" no ícone da bandeja.",
+            "O Quati continua rodando",
+            "As contas seguem ativas na bandeja do sistema. Para sair, use \"Sair do Quati\" no ícone da bandeja.",
         );
     }
 }
@@ -1338,7 +1339,7 @@ fn set_avisos(
         monitor::notify(
             &app,
             "Notificações ativadas",
-            "O Idle Deck vai avisar quando uma conta ficar fora do ar.",
+            "O Quati vai avisar quando uma conta ficar fora do ar.",
         );
     }
     Ok(())
@@ -1433,6 +1434,7 @@ pub fn run() {
             abas::ativar_aba
         ])
         .setup(|app| {
+            renomear::migrar_autostart(app.handle());
             let config_dir = app.path().app_config_dir()?;
             let data_dir = app.path().app_data_dir()?;
             fs::create_dir_all(&config_dir)?;
@@ -1492,7 +1494,7 @@ pub fn run() {
             resumo::start(app.handle().clone());
 
             let window = WindowBuilder::new(app, "main")
-                .title("Idle Deck")
+                .title("Quati")
                 .inner_size(1400.0, 900.0)
                 // Barra lateral (300) + painel (344) + um pouco de espaço para as contas.
                 .min_inner_size(960.0, 600.0);
@@ -1547,7 +1549,7 @@ pub fn run() {
             Ok(())
         })
         .build(tauri::generate_context!())
-        .expect("erro ao iniciar o Idle Deck")
+        .expect("erro ao iniciar o Quati")
         .run(|_app, _event| {
             // macOS: clicar no ícone do Dock com a janela escondida mostra a janela.
             #[cfg(target_os = "macos")]

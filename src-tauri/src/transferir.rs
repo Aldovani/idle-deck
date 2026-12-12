@@ -122,7 +122,7 @@ fn importar(
     destino: &str,
 ) -> Result<(Vec<Account>, usize), String> {
     let arquivo: Arquivo =
-        serde_json::from_str(texto).map_err(|_| "o arquivo não é uma lista de contas do Idle Deck".to_string())?;
+        serde_json::from_str(texto).map_err(|_| "o arquivo não é uma lista de contas do Quati".to_string())?;
     let mut novas: Vec<Account> = Vec::new();
     let mut puladas = 0;
     for c in arquivo.contas {
@@ -185,7 +185,7 @@ pub fn exportar_dialogo(app: &AppHandle) {
     app.dialog()
         .file()
         .set_directory(pasta_inicial(app))
-        .set_title("Exportar contas do Idle Deck")
+        .set_title("Exportar contas do Quati")
         .set_file_name("idle-deck-contas.json")
         .add_filter("Lista de contas", &["json"])
         .save_file(move |caminho| {
@@ -214,7 +214,7 @@ pub fn importar_dialogo(app: &AppHandle) {
     let handle = app.clone();
     app.dialog()
         .file()
-        .set_title("Importar contas para o Idle Deck")
+        .set_title("Importar contas para o Quati")
         .set_directory(pasta_inicial(app))
         .add_filter("Lista de contas", &["json"])
         .pick_file(move |caminho| {

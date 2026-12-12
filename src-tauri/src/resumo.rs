@@ -142,7 +142,7 @@ pub fn montar(app: &AppHandle) -> (String, String) {
         })
         .collect();
     let corpo = if linhas.is_empty() { "Nenhuma conta.".into() } else { linhas.join("\n") };
-    ("Idle Deck: resumo das últimas 24 h".into(), corpo)
+    ("Quati: resumo das últimas 24 h".into(), corpo)
 }
 
 /// Confere o horário a cada [`CONFERIR`] e manda o resumo uma vez por dia.
