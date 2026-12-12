@@ -2,7 +2,9 @@
 //! e acordar sozinha no fim dele.
 //!
 //! A configuração é um texto no `accounts.json`: `""` (sem pausa) ou
-//! `"23:00-07:00"` (pode virar a meia-noite).
+//! `"23:00-07:00"` (pode virar a meia-noite). O grupo (aba) também pode ter um
+//! horário, que vale para todas as contas dele: a conta dorme se estiver dentro
+//! do horário dela ou do grupo.
 //!
 //! O app reage às mudanças de horário, não ao estado: quem acorda a conta na mão
 //! no meio do horário não a vê dormir de novo até o próximo. E no fim do horário
@@ -68,7 +70,8 @@ pub struct Pausa {
 /// Estado de uma conta para a decisão.
 struct Conta<'a> {
     id: &'a str,
-    janela: Option<Janela>,
+    /// Horário da conta e do grupo dela.
+    janelas: [Option<Janela>; 2],
     paused: bool,
     auto_paused: bool,
 }
@@ -79,7 +82,7 @@ impl Pausa {
         dentro.retain(|id, _| contas.iter().any(|c| c.id == id));
         let mut acoes = Vec::new();
         for c in contas {
-            let agora_dentro = c.janela.is_some_and(|j| j.contem(agora));
+            let agora_dentro = c.janelas.iter().flatten().any(|j| j.contem(agora));
             // Primeira checagem (app abrindo): conta como "estava fora", então
             // abrir o app no meio do horário já põe a conta para dormir.
             let antes = dentro.insert(c.id.to_string(), agora_dentro).unwrap_or(false);
@@ -98,19 +101,24 @@ pub fn start(app: AppHandle) {
     thread::spawn(move || loop {
         // Espera primeiro: na abertura as contas ainda estão sendo criadas.
         thread::sleep(CHECK_EVERY);
-        let contas: Vec<(String, Option<Janela>, bool, bool)> = app
-            .state::<AppState>()
-            .accounts
-            .lock()
-            .unwrap()
-            .iter()
-            .map(|a| (a.id.clone(), parse(&a.pause_at).flatten(), a.paused, a.auto_paused))
-            .collect();
+        let contas: Vec<(String, [Option<Janela>; 2], bool, bool)> = {
+            let state = app.state::<AppState>();
+            let settings = state.settings.lock().unwrap();
+            let abas = crate::abas::lista(&settings);
+            let accounts = state.accounts.lock().unwrap();
+            accounts
+                .iter()
+                .map(|a| {
+                    let grupo = parse(crate::abas::pausa_do_grupo(a, &abas)).flatten();
+                    (a.id.clone(), [parse(&a.pause_at).flatten(), grupo], a.paused, a.auto_paused)
+                })
+                .collect()
+        };
         let contas: Vec<Conta> = contas
             .iter()
-            .map(|(id, janela, paused, auto_paused)| Conta {
+            .map(|(id, janelas, paused, auto_paused)| Conta {
                 id,
-                janela: *janela,
+                janelas: *janelas,
                 paused: *paused,
                 auto_paused: *auto_paused,
             })
@@ -139,7 +147,7 @@ mod tests {
     }
 
     fn decidir(p: &Pausa, c: (Option<Janela>, bool, bool), agora: NaiveTime) -> Option<Acao> {
-        let contas = [Conta { id: "a", janela: c.0, paused: c.1, auto_paused: c.2 }];
+        let contas = [Conta { id: "a", janelas: [c.0, None], paused: c.1, auto_paused: c.2 }];
         p.decidir(&contas, agora).pop().map(|(_, a)| a)
     }
 
@@ -197,6 +205,24 @@ mod tests {
         let p = Pausa::default();
         decidir(&p, conta("23:00-07:00", true, false), t(23, 0));
         assert_eq!(decidir(&p, conta("23:00-07:00", true, false), t(7, 0)), None);
+    }
+
+    #[test]
+    fn horario_do_grupo_soma_com_o_da_conta() {
+        let p = Pausa::default();
+        let j = |s: &str| parse(s).unwrap();
+        let decide = |janelas: [Option<Janela>; 2], paused: bool, auto: bool, agora| {
+            let contas = [Conta { id: "a", janelas, paused, auto_paused: auto }];
+            p.decidir(&contas, agora).pop().map(|(_, a)| a)
+        };
+        // Só o grupo tem horário: dorme e acorda com ele.
+        assert_eq!(decide([None, j("00:00-08:00")], false, false, t(0, 0)), Some(Acao::Pausar));
+        assert_eq!(decide([None, j("00:00-08:00")], true, true, t(8, 0)), Some(Acao::Acordar));
+        // Conta das 23h às 7h e grupo da 0h às 8h: dorme às 23h e só acorda às 8h.
+        let ambos = [j("23:00-07:00"), j("00:00-08:00")];
+        assert_eq!(decide(ambos, false, false, t(23, 0)), Some(Acao::Pausar));
+        assert_eq!(decide(ambos, true, true, t(7, 0)), None);
+        assert_eq!(decide(ambos, true, true, t(8, 0)), Some(Acao::Acordar));
     }
 
     #[test]
