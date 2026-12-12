@@ -244,6 +244,10 @@ pub(crate) struct AppState {
     focused: Mutex<Option<String>>,
     /// A tela de Regras ocupa a área das contas: as páginas saem da frente.
     regras_aberta: Mutex<bool>,
+    /// Contas com aviso em que o jogador pediu para ver a página mesmo assim.
+    reveladas: Mutex<std::collections::HashSet<String>>,
+    /// Última arrumação mandada para a interface.
+    celulas: Mutex<Vec<Celula>>,
     store_file: PathBuf,
     backups: Backups,
     /// Sessões por conta (Linux). No Windows e no macOS as sessões são perfis do navegador.
@@ -378,8 +382,17 @@ pub(crate) fn emit_status(app: &AppHandle, id: &str, status: &'static str, detai
         status,
         detail,
     };
-    if let Some(last) = app.try_state::<LastStatus>() {
-        last.0.lock().unwrap().insert(id.to_string(), event.clone());
+    let antes = app
+        .try_state::<LastStatus>()
+        .and_then(|last| last.0.lock().unwrap().insert(id.to_string(), event.clone()))
+        .map(|e| e.status);
+    // Entrou ou saiu de um status com aviso no lugar da página: rearruma.
+    if pede_aviso(antes) != pede_aviso(Some(status)) {
+        if let Some(state) = app.try_state::<AppState>() {
+            state.reveladas.lock().unwrap().remove(id);
+        }
+        let h = app.clone();
+        let _ = app.run_on_main_thread(move || relayout(&h));
     }
     let _ = app.emit_to("toolbar", "account-status", event);
 }
@@ -595,37 +608,114 @@ pub(crate) fn relayout(app: &AppHandle) {
                 encolher(&wv);
             }
         }
-        return;
-    }
-    let focused = focused.filter(|f| accounts.iter().zip(&visiveis).any(|(a, v)| &a.id == f && *v));
-    if let Some(focused) = focused {
-        for acc in accounts.iter().filter(|a| !soltas.contains(&a.id)) {
-            let Some(wv) = app.get_webview(&webview_label(&acc.id)) else { continue };
-            if acc.id == focused {
-                let _ = wv.set_position(LogicalPosition::new(x0, y0));
-                let _ = wv.set_size(LogicalSize::new(area_w, area_h));
-            } else {
-                encolher(&wv);
-            }
-        }
+        emitir_celulas(app, Vec::new());
         return;
     }
 
-    let na_tela = visiveis.iter().filter(|v| **v).count();
-    let mut cells = layout::cells(chosen, na_tela, area_w, area_h, GAP).into_iter();
-    for (acc, visivel) in accounts.iter().zip(&visiveis) {
-        if soltas.contains(&acc.id) {
-            continue; // a janela própria cuida do tamanho
+    // Onde fica cada conta na tela (célula inteira, com o cabeçalho).
+    let focused = focused.filter(|f| accounts.iter().zip(&visiveis).any(|(a, v)| &a.id == f && *v));
+    let mut lugar: HashMap<String, layout::Rect> = HashMap::new();
+    if let Some(focused) = &focused {
+        lugar.insert(focused.clone(), layout::Rect { x: x0, y: y0, w: area_w, h: area_h });
+    } else {
+        let na_tela = visiveis.iter().filter(|v| **v).count();
+        let mut cells = layout::cells(chosen, na_tela, area_w, area_h, GAP).into_iter();
+        for (acc, visivel) in accounts.iter().zip(&visiveis) {
+            if let Some(c) = if *visivel { cells.next() } else { None } {
+                lugar.insert(acc.id.clone(), layout::Rect { x: x0 + c.x, y: y0 + c.y, ..c });
+            }
         }
+    }
+
+    let avisos: HashMap<String, bool> = {
+        let last = app.state::<LastStatus>();
+        let last = last.0.lock().unwrap();
+        let reveladas = state.reveladas.lock().unwrap();
+        lugar
+            .keys()
+            .map(|id| {
+                let st = last.get(id).map(|e| e.status);
+                (id.clone(), pede_aviso(st) && !reveladas.contains(id))
+            })
+            .collect()
+    };
+
+    let mut celulas = Vec::new();
+    for acc in accounts.iter().filter(|a| !soltas.contains(&a.id)) {
         let Some(wv) = app.get_webview(&webview_label(&acc.id)) else { continue };
-        match if *visivel { cells.next() } else { None } {
-            Some(cell) => {
-                let _ = wv.set_position(LogicalPosition::new(x0 + cell.x, y0 + cell.y));
-                let _ = wv.set_size(LogicalSize::new(cell.w, cell.h));
+        match lugar.get(&acc.id) {
+            Some(cel) => {
+                let aviso = avisos.get(&acc.id).copied().unwrap_or(false);
+                if aviso {
+                    // O aviso aparece no lugar da página (a página continua rodando).
+                    encolher(&wv);
+                } else {
+                    let p = pagina_na_celula(*cel);
+                    let _ = wv.set_position(LogicalPosition::new(p.x, p.y));
+                    let _ = wv.set_size(LogicalSize::new(p.w, p.h));
+                }
+                celulas.push(Celula { id: acc.id.clone(), x: cel.x, y: cel.y, w: cel.w, h: cel.h, aviso });
             }
             None => encolher(&wv),
         }
     }
+    emitir_celulas(app, celulas);
+}
+
+/// Altura do cabeçalho em cima de cada conta (desenhado pela interface).
+const CABECALHO: f64 = 32.0;
+/// Borda da moldura em volta da conta.
+const MOLDURA: f64 = 1.0;
+
+/// Onde a página fica dentro da célula: abaixo do cabeçalho, dentro da moldura.
+fn pagina_na_celula(c: layout::Rect) -> layout::Rect {
+    layout::Rect {
+        x: c.x + MOLDURA,
+        y: c.y + CABECALHO,
+        w: (c.w - 2.0 * MOLDURA).max(1.0),
+        h: (c.h - CABECALHO - MOLDURA).max(1.0),
+    }
+}
+
+/// Status em que a página sai da frente e a interface mostra um aviso no lugar.
+fn pede_aviso(status: Option<&str>) -> bool {
+    matches!(status, Some("taken" | "retrying"))
+}
+
+/// Uma conta na tela, para a interface desenhar o cabeçalho e a moldura.
+#[derive(Clone, Debug, PartialEq, Serialize)]
+struct Celula {
+    id: String,
+    x: f64,
+    y: f64,
+    w: f64,
+    h: f64,
+    /// A página saiu da frente: mostrar o aviso.
+    aviso: bool,
+}
+
+fn emitir_celulas(app: &AppHandle, celulas: Vec<Celula>) {
+    let state = app.state::<AppState>();
+    let mut ultimas = state.celulas.lock().unwrap();
+    if *ultimas == celulas {
+        return;
+    }
+    *ultimas = celulas.clone();
+    drop(ultimas);
+    let _ = app.emit_to("toolbar", "celulas", celulas);
+}
+
+/// Células da última arrumação (a interface pede ao carregar).
+#[tauri::command]
+fn list_celulas(state: State<'_, AppState>) -> Vec<Celula> {
+    state.celulas.lock().unwrap().clone()
+}
+
+/// "Mostrar a página" no aviso: a página volta para a frente até o status mudar.
+#[tauri::command]
+fn mostrar_pagina(app: AppHandle, id: String) {
+    app.state::<AppState>().reveladas.lock().unwrap().insert(id);
+    relayout(&app);
 }
 
 /// No Linux o `inner_size` da janela inclui a barra de título quando o GTK a desenha
@@ -1287,6 +1377,8 @@ pub fn run() {
             reload_account,
             inicio_conta,
             set_regras,
+            list_celulas,
+            mostrar_pagina,
             soltas::soltar_conta,
             soltas::juntar_conta,
             soltas::contas_soltas,
@@ -1375,6 +1467,8 @@ pub fn run() {
                 settings_file,
                 focused: Mutex::new(None),
                 regras_aberta: Mutex::new(false),
+                reveladas: Mutex::default(),
+                celulas: Mutex::default(),
                 chrome: Mutex::new(CHROME_INICIAL),
                 area: Mutex::new(None),
                 store_file,
@@ -1454,6 +1548,27 @@ pub fn run() {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn pagina_fica_abaixo_do_cabecalho() {
+        let c = layout::Rect { x: 310.0, y: 54.0, w: 500.0, h: 400.0 };
+        assert_eq!(pagina_na_celula(c), layout::Rect { x: 311.0, y: 86.0, w: 498.0, h: 367.0 });
+        // Célula minúscula: nunca tamanho zero ou negativo.
+        let c = layout::Rect { x: 0.0, y: 0.0, w: 1.0, h: 10.0 };
+        let p = pagina_na_celula(c);
+        assert!(p.w >= 1.0 && p.h >= 1.0);
+    }
+
+    #[test]
+    fn aviso_so_para_tomada_e_sem_conexao() {
+        assert!(pede_aviso(Some("taken")));
+        assert!(pede_aviso(Some("retrying")));
+        // Login, aviso do jogo e bloqueio precisam da página à vista.
+        for s in ["ok", "loading", "login", "blocked", "waiting", "crashed", "frozen", "paused"] {
+            assert!(!pede_aviso(Some(s)), "{s}");
+        }
+        assert!(!pede_aviso(None));
+    }
 
     #[test]
     fn area_das_contas_desconta_a_interface() {
