@@ -96,8 +96,77 @@
       </section>
     </main>
 
-    <!-- Painel à direita: um por vez (editar conta, avisos, configurações ou adicionar conta). -->
+    <!-- Painel à direita: um por vez (conta, editar conta, avisos, configurações ou adicionar conta). -->
     <aside class="painel" id="painel" hidden>
+      <!-- Conta selecionada -->
+      <section class="conta-painel" id="conta-painel" hidden>
+        <header>
+          <button type="button" class="fechar" id="conta-fechar" title="Fechar (Esc)"><i data-icon="chevrons-right"></i></button>
+          <span class="grupo" id="conta-grupo"></span>
+          <button type="button" class="fechar ajustes" id="conta-ajustes" title="Ajustes da conta (nome, recargas, pausa programada…)"><i data-icon="sliders-horizontal"></i></button>
+        </header>
+        <div class="conteudo">
+          <div class="ident">
+            <div class="avatar" id="conta-avatar"><span id="conta-iniciais"></span><span class="dot" id="conta-dot"></span></div>
+            <div class="ident-texto">
+              <h2 id="conta-nome"></h2>
+              <div class="sub" id="conta-sub"></div>
+            </div>
+          </div>
+          <div class="chips" id="conta-chips"></div>
+
+          <div class="acoes" id="conta-acoes">
+            <button type="button" id="conta-inicio" title="Voltar para o endereço salvo da conta"><i data-icon="house"></i>Início</button>
+            <button type="button" id="conta-recarregar" title="Recarregar (F5 com o foco na conta)"><i data-icon="rotate-cw"></i>Recarregar</button>
+            <button type="button" id="conta-som"></button>
+          </div>
+          <div class="zoom-linha" id="conta-zoom-linha">
+            <span>Zoom da página</span>
+            <span class="zoom" id="conta-zoom"></span>
+          </div>
+
+          <section class="bloco" id="conta-uso" hidden>
+            <div class="bloco-tit"><span>Uso</span><span class="dim">último minuto</span></div>
+            <div class="medidores">
+              <div class="medidor" title="Memória da página e da rede (medida a cada 5 segundos)">
+                <span class="rot">Memória</span>
+                <strong id="conta-mem"></strong>
+                <svg class="graf" id="conta-mem-graf" viewBox="0 0 100 24" preserveAspectRatio="none"></svg>
+              </div>
+              <div class="medidor" id="conta-cpu-box" title="CPU em porcentagem de um núcleo (medida a cada 5 segundos)">
+                <span class="rot">CPU</span>
+                <strong id="conta-cpu"></strong>
+                <svg class="graf cpu" id="conta-cpu-graf" viewBox="0 0 100 24" preserveAspectRatio="none"></svg>
+              </div>
+            </div>
+          </section>
+
+          <section class="bloco" id="conta-otimizar" hidden>
+            <div class="bloco-tit"><span>Otimizar</span></div>
+            <button type="button" class="otimizar" id="conta-otimizar-agora" title="Recarrega a página: o jogo volta logado e a memória acumulada é devolvida">
+              <span class="ic"><i data-icon="sparkles"></i></span>
+              <span class="txt"><strong>Otimizar agora</strong><span>Libera a memória acumulada</span></span>
+              <i data-icon="chevron-right"></i>
+            </button>
+            <label class="interruptor" title="Recarrega a página sozinha quando a memória passa do limite (no máximo uma vez a cada 10 minutos). O limite muda nos ajustes da conta.">
+              <i data-icon="clock"></i>
+              <span class="txt"><span>Otimizar sozinho</span><span class="dim" id="conta-auto-texto"></span></span>
+              <input type="checkbox" id="conta-auto" />
+            </label>
+          </section>
+
+          <section class="bloco historico">
+            <div class="bloco-tit"><span>Histórico desta conta</span><span class="dim" id="conta-hist-qtd"></span></div>
+            <ol id="conta-hist"></ol>
+          </section>
+        </div>
+        <footer class="conta-rodape">
+          <button type="button" class="primary" id="conta-foco"></button>
+          <button type="button" class="desligar" id="conta-desligar"></button>
+          <button type="button" class="mais" id="conta-mais" title="Mais opções"><i data-icon="ellipsis"></i></button>
+        </footer>
+      </section>
+
       <!-- Editar conta -->
       <form id="edit-form" hidden>
         <header>

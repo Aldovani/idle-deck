@@ -12,11 +12,15 @@ import {
   Check,
   ChevronDown,
   ChevronRight,
+  ChevronsRight,
   Clock,
   Copy,
   Cpu,
   Download,
+  Ellipsis,
+  Focus,
   Gamepad2,
+  House,
   GripVertical,
   Info,
   Keyboard,
@@ -39,8 +43,11 @@ import {
   RefreshCw,
   RotateCw,
   Settings as SettingsIcon,
+  SlidersHorizontal,
   Smartphone,
+  Sparkles,
   Square,
+  TriangleExclamationPoint,
   Upload,
   User,
   Volume2,
@@ -141,11 +148,15 @@ const ICONS = {
   check: Check,
   "chevron-down": ChevronDown,
   "chevron-right": ChevronRight,
+  "chevrons-right": ChevronsRight,
   clock: Clock,
   copy: Copy,
   cpu: Cpu,
   download: Download,
+  ellipsis: Ellipsis,
+  focus: Focus,
   "gamepad-2": Gamepad2,
+  house: House,
   "grip-vertical": GripVertical,
   info: Info,
   keyboard: Keyboard,
@@ -168,8 +179,11 @@ const ICONS = {
   "refresh-cw": RefreshCw,
   "rotate-cw": RotateCw,
   settings: SettingsIcon,
+  "sliders-horizontal": SlidersHorizontal,
   smartphone: Smartphone,
+  sparkles: Sparkles,
   square: Square,
+  "triangle-alert": TriangleExclamationPoint,
   upload: Upload,
   user: User,
   "volume-2": Volume2,
@@ -295,11 +309,13 @@ let settings: Settings = {
   lateral_recolhida: false,
   aviso_live: true,
 };
-type Painel = "edit" | "avisos" | "config" | "add" | "grupo";
+type Painel = "conta" | "edit" | "avisos" | "config" | "add" | "grupo";
 /** Painel aberto à direita (um por vez). */
 let painel: Painel | null = null;
 /** Conta sendo editada no painel. */
 let editing: Account | null = null;
+/** Conta selecionada (clique no cartão): mostrada no painel "conta". */
+let selecionada: string | null = null;
 /** Grupo (aba) sendo editado no painel. */
 let grupoEditando: string | null = null;
 
@@ -438,18 +454,24 @@ window.addEventListener("resize", syncChrome);
 function abrirPainel(p: Painel) {
   if (p !== "edit") editing = null;
   if (p !== "grupo") grupoEditando = null;
+  // Os ajustes da conta selecionada voltam para o painel dela ao fechar.
+  if (p !== "conta" && !(p === "edit" && editing?.id === selecionada)) selecionada = null;
   painel = p;
   render();
 }
 
 function fecharPainel() {
-  painel = null;
+  const voltar = painel === "edit" && selecionada !== null && editing?.id === selecionada;
+  painel = voltar ? "conta" : null;
+  if (!voltar) selecionada = null;
   editing = null;
   grupoEditando = null;
+  removendoNoPainel = false;
   render();
+  if (voltar) carregarConta();
 }
 
-for (const b of painelEl.querySelectorAll<HTMLButtonElement>(".fechar")) b.addEventListener("click", fecharPainel);
+for (const b of painelEl.querySelectorAll<HTMLButtonElement>(".fechar:not(.ajustes)")) b.addEventListener("click", fecharPainel);
 window.addEventListener("keydown", (e) => {
   if (e.key === "Escape" && painel && !renomeando) fecharPainel();
 });
@@ -483,6 +505,7 @@ function refreshQuedas() {
     quedas24 = new Map(Object.entries(q ?? {}));
     noAr24 = new Map(Object.entries(d ?? {}));
     render();
+    if (painel === "conta") carregarConta();
   }, 1000);
 }
 // A disponibilidade muda com o tempo, mesmo sem mudança de status.
@@ -623,6 +646,399 @@ function openEditor(acc: Account) {
   editName.select();
 }
 
+// ------------------------------------------------------------ painel da conta selecionada
+
+const contaPainel = $<HTMLElement>("conta-painel");
+const contaGrupo = $<HTMLSpanElement>("conta-grupo");
+const contaAvatar = $<HTMLDivElement>("conta-avatar");
+const contaIniciais = $<HTMLSpanElement>("conta-iniciais");
+const contaDot = $<HTMLSpanElement>("conta-dot");
+const contaNome = $<HTMLHeadingElement>("conta-nome");
+const contaSub = $<HTMLDivElement>("conta-sub");
+const contaChips = $<HTMLDivElement>("conta-chips");
+const contaAcoes = $<HTMLDivElement>("conta-acoes");
+const contaInicio = $<HTMLButtonElement>("conta-inicio");
+const contaRecarregar = $<HTMLButtonElement>("conta-recarregar");
+const contaSom = $<HTMLButtonElement>("conta-som");
+const contaZoomLinha = $<HTMLDivElement>("conta-zoom-linha");
+const contaZoom = $<HTMLSpanElement>("conta-zoom");
+const contaUso = $<HTMLElement>("conta-uso");
+const contaMem = $<HTMLElement>("conta-mem");
+const contaMemGraf = document.getElementById("conta-mem-graf") as unknown as SVGSVGElement;
+const contaCpuBox = $<HTMLDivElement>("conta-cpu-box");
+const contaCpu = $<HTMLElement>("conta-cpu");
+const contaCpuGraf = document.getElementById("conta-cpu-graf") as unknown as SVGSVGElement;
+const contaOtimizar = $<HTMLElement>("conta-otimizar");
+const contaAuto = $<HTMLInputElement>("conta-auto");
+const contaAutoTexto = $<HTMLSpanElement>("conta-auto-texto");
+const contaHist = $<HTMLOListElement>("conta-hist");
+const contaHistQtd = $<HTMLSpanElement>("conta-hist-qtd");
+const contaFoco = $<HTMLButtonElement>("conta-foco");
+const contaDesligar = $<HTMLButtonElement>("conta-desligar");
+const contaMais = $<HTMLButtonElement>("conta-mais");
+
+/** Últimas leituras de uso de cada conta (uma a cada 5 s: 12 = o último minuto). */
+const usoHist = new Map<string, Usage[]>();
+const USO_PONTOS = 12;
+/** Desde quando cada conta está aberta (a primeira vez que foi vista aberta). */
+const abertaDesde = new Map<string, number>();
+/** Quedas e tempo aberta hoje da conta selecionada. */
+let contaQuedas: Queda[] = [];
+let contaHoje: number | null = null;
+/** "Remover conta" do ⋯ esperando a confirmação no rodapé. */
+let removendoNoPainel = false;
+let removendoTimer: number | undefined;
+
+/** As lives de um site dividem os processos (no Linux): o uso vem como "site-twitch". */
+function usoId(acc: Account) {
+  if (usage.has(acc.id) || usoHist.has(acc.id)) return acc.id;
+  const site = siteDe(acc);
+  return site ? `site-${site.toLowerCase()}` : acc.id;
+}
+
+function marcarAbertas() {
+  for (const a of accounts) {
+    if (a.paused) abertaDesde.delete(a.id);
+    else if (!abertaDesde.has(a.id)) abertaDesde.set(a.id, accounts === primeiraLista ? performance.timeOrigin : Date.now());
+  }
+}
+/** A primeira lista vem com o app abrindo: as contas abertas abriram com ele. */
+let primeiraLista: Account[] | null = null;
+
+/**
+ * Clique num cartão (ou no trilho) seleciona a conta e abre o painel dela; dois
+ * cliques expandem. O cartão é refeito entre os cliques, então o `dblclick` do
+ * navegador não funciona: conta na mão.
+ */
+let ultimoClique: { id: string; t: number } | null = null;
+function cliqueNaConta(acc: Account) {
+  const agora = Date.now();
+  if (ultimoClique?.id === acc.id && agora - ultimoClique.t < 400) {
+    ultimoClique = null;
+    if (selecionada !== acc.id || painel !== "conta") selecionar(acc.id);
+    if (!acc.paused) setFocus(focused === acc.id ? null : acc.id);
+    return;
+  }
+  ultimoClique = { id: acc.id, t: agora };
+  selecionar(acc.id);
+}
+
+function selecionar(id: string) {
+  if (painel === "conta" && selecionada === id) {
+    fecharPainel();
+    return;
+  }
+  selecionada = id;
+  removendoNoPainel = false;
+  contaQuedas = [];
+  contaHoje = null;
+  abrirPainel("conta");
+  contaPainel.querySelector(".conteudo")!.scrollTop = 0;
+  carregarConta();
+}
+
+async function carregarConta() {
+  const id = selecionada;
+  if (!id) return;
+  const [q, d] = await Promise.all([call<Queda[]>("historico", { id }), call<Disp>("disponibilidade", { id })]);
+  if (selecionada !== id) return;
+  contaQuedas = q ?? [];
+  if (d) {
+    const meiaNoite = new Date();
+    meiaNoite.setHours(0, 0, 0, 0);
+    contaHoje = d.horas.filter((x) => x.h * 3600_000 >= meiaNoite.getTime()).reduce((t, x) => t + x.ligada, 0);
+  }
+  if (painel === "conta") renderConta();
+}
+
+function iniciais(nome: string) {
+  const partes = nome.trim().split(/\s+/).filter(Boolean);
+  const s = partes.length > 1 ? partes[0][0] + partes[1][0] : (partes[0] ?? "?").slice(0, 2);
+  return s.toUpperCase();
+}
+
+/** Cor do avatar: sempre a mesma para a mesma conta. */
+function corDe(id: string) {
+  let h = 0;
+  for (const c of id) h = (h * 31 + c.charCodeAt(0)) % 360;
+  return `hsl(${h} 38% 30%)`;
+}
+
+function chip(ic: IconName, texto: string, title = "") {
+  const c = document.createElement("span");
+  c.className = "chip";
+  c.append(icon(ic, 12), texto);
+  if (title) c.title = title;
+  return c;
+}
+
+function zoomControles(acc: Account) {
+  const zoom = acc.zoom ?? 1;
+  const level = button(`${Math.round(zoom * 100)}%`, "Zoom da página (clique para voltar a 100%)", () => setZoom(acc, 1));
+  level.classList.add("level");
+  return [
+    button(icon("minus", 13), "Diminuir zoom", () => setZoom(acc, stepZoom(zoom, -1))),
+    level,
+    button(icon("plus", 13), "Aumentar zoom", () => setZoom(acc, stepZoom(zoom, 1))),
+  ];
+}
+
+function renderConta() {
+  const acc = accounts.find((a) => a.id === selecionada);
+  if (!acc) return;
+  const st = statuses.get(acc.id);
+  const live = lives.get(acc.id);
+  const abas = listaAbas();
+  const site = siteDe(acc);
+
+  contaGrupo.replaceChildren(icon(site ? "radio" : "gamepad-2", 13), abas.find((a) => a.id === abaDe(acc.aba))!.nome);
+  contaIniciais.textContent = iniciais(acc.name);
+  contaAvatar.style.background = corDe(acc.id);
+  contaDot.className = "dot " + (acc.paused ? "paused" : (st?.status ?? ""));
+  contaNome.textContent = acc.name;
+  contaNome.title = acc.url;
+  const estado = acc.paused
+    ? acc.grupo_pausada
+      ? "Fechada · grupo desativado"
+      : acc.offline_pausada
+        ? "Offline · abre quando a live começar"
+        : "Pausada"
+    : st
+      ? STATUS_LABEL[st.status]
+      : "Iniciando";
+  const desde = abertaDesde.get(acc.id);
+  contaSub.textContent = estado + (!acc.paused && desde ? ` · aberta há ${formatDur(Date.now() - desde)}` : "");
+  contaSub.className = "sub " + (!acc.paused && st ? (STATUS_TONE[st.status] ?? "") : "");
+  contaSub.title = st?.detail ? `${STATUS_LABEL[st.status]}: ${st.detail}` : "";
+
+  const chips: HTMLElement[] = [];
+  if (contaHoje !== null && contaHoje > 0)
+    chips.push(chip("clock", `${formatDur(contaHoje * 1000)} hoje`, "Tempo com a conta aberta desde a meia-noite"));
+  const u = usage.get(usoId(acc));
+  if (!acc.paused && u) {
+    const c = chip("memory-stick", formatMem(u.mem), "Memória agora");
+    c.id = "conta-chip-mem";
+    chips.push(c);
+  }
+  if (live?.pontos) chips.push(chip("radio", `${live.pontos} pontos`, "Pontos do canal"));
+  if (acc.reload_hours && !acc.paused) chips.push(chip("rotate-cw", `recarrega a cada ${acc.reload_hours} h`));
+  if (acc.pause_at) chips.push(chip("moon", `dorme ${acc.pause_at.replace("-", "–")}`));
+  contaChips.replaceChildren(...chips);
+  contaChips.hidden = chips.length === 0;
+
+  contaAcoes.classList.toggle("desligada", acc.paused);
+  for (const b of [contaInicio, contaRecarregar, contaSom]) b.disabled = acc.paused;
+  contaSom.replaceChildren(icon(acc.muted ? "volume-x" : "volume-2", 16), "Som");
+  contaSom.title = acc.muted ? "Sem som: clique para ativar" : "Com som: clique para silenciar";
+  contaSom.classList.toggle("ativo", !acc.muted);
+  contaZoomLinha.hidden = acc.paused;
+  contaZoom.replaceChildren(...zoomControles(acc));
+
+  renderContaUso();
+
+  contaAuto.checked = acc.reload_mem_mb > 0;
+  contaAutoTexto.textContent = acc.reload_mem_mb
+    ? `recarrega acima de ${formatMem(acc.reload_mem_mb * 1024 * 1024)}`
+    : "desligado";
+
+  const ultimas = contaQuedas.slice(0, 6);
+  contaHistQtd.textContent = contaQuedas.length > ultimas.length ? `${ultimas.length} de ${contaQuedas.length}` : "";
+  if (ultimas.length === 0) {
+    const li = document.createElement("li");
+    li.className = "vazio";
+    li.textContent = "Nenhuma queda registrada.";
+    contaHist.replaceChildren(li);
+  } else {
+    contaHist.replaceChildren(
+      ...ultimas.map((q) => {
+        const li = document.createElement("li");
+        const tom = STATUS_TONE[q.status] ?? "warn";
+        const ic = icon("triangle-alert", 13);
+        ic.classList.add(tom);
+        const motivo = document.createElement("span");
+        motivo.className = "motivo";
+        motivo.textContent = q.detalhe ?? STATUS_LABEL[q.status] ?? q.status;
+        motivo.title = (STATUS_LABEL[q.status] ?? q.status) + (q.detalhe ? `: ${q.detalhe}` : "");
+        const quando = document.createElement("span");
+        quando.className = "dur";
+        quando.textContent = formatQuando(q.inicio);
+        quando.title = q.fim === null ? "ainda fora" : `fora ${formatDur(q.fim - q.inicio)}`;
+        li.append(ic, motivo, quando);
+        return li;
+      }),
+    );
+  }
+
+  const emFoco = focused === acc.id;
+  contaFoco.replaceChildren(icon(emFoco ? "layout-grid" : "focus", 15), emFoco ? "Sair do foco" : "Foco");
+  contaFoco.title = emFoco ? `Voltar para as outras contas (${MOD}+0)` : "Expandir a conta na janela (as outras continuam rodando)";
+  contaFoco.disabled = acc.paused;
+  const rodape = contaFoco.parentElement!;
+  rodape.classList.toggle("removendo", removendoNoPainel);
+  if (removendoNoPainel) {
+    contaDesligar.replaceChildren(icon("x", 15), "Remover a conta e apagar o login");
+    contaDesligar.title = "Clique para confirmar";
+  } else {
+    contaDesligar.replaceChildren(icon(acc.paused ? "play" : "power", 15), acc.paused ? "Ligar" : "Desligar");
+    contaDesligar.title = acc.paused
+      ? "Abrir a página de novo (já logada)"
+      : "Fechar a página e liberar a memória (o login continua salvo)";
+  }
+  contaDesligar.classList.toggle("ligar", acc.paused && !removendoNoPainel);
+}
+
+/** Desenha a linha do gráfico (valores de 0 a `max`). */
+function grafico(svg: SVGSVGElement, valores: number[], max: number) {
+  const ns = "http://www.w3.org/2000/svg";
+  svg.replaceChildren();
+  if (valores.length < 2 || max <= 0) return;
+  const passo = 100 / (USO_PONTOS - 1);
+  const x0 = 100 - passo * (valores.length - 1);
+  const pts = valores.map((v, i) => `${(x0 + i * passo).toFixed(1)},${(22 - (v / max) * 20).toFixed(1)}`);
+  const area = document.createElementNS(ns, "polygon");
+  area.setAttribute("points", `${x0.toFixed(1)},24 ${pts.join(" ")} 100,24`);
+  area.setAttribute("class", "area");
+  const linha = document.createElementNS(ns, "polyline");
+  linha.setAttribute("points", pts.join(" "));
+  linha.setAttribute("class", "linha");
+  svg.append(area, linha);
+}
+
+/** Só o uso do painel (vem a cada 5 s; não refaz o resto). */
+function renderContaUso() {
+  const acc = painel === "conta" ? accounts.find((a) => a.id === selecionada) : undefined;
+  if (!acc) return;
+  const hist = usoHist.get(usoId(acc)) ?? [];
+  const u = usage.get(usoId(acc));
+  const medido = usage.size > 0 || usoHist.size > 0;
+  contaUso.hidden = acc.paused || !u;
+  contaOtimizar.hidden = acc.paused || !medido;
+  if (!u) return;
+  contaMem.textContent = formatMem(u.mem);
+  document.getElementById("conta-chip-mem")?.lastChild?.replaceWith(formatMem(u.mem));
+  const mems = hist.map((h) => h.mem);
+  grafico(contaMemGraf, mems, Math.max(...mems) * 1.15);
+  contaCpuBox.hidden = u.cpu === null && hist.every((h) => h.cpu === null);
+  contaCpu.textContent = u.cpu === null ? "…" : formatCpu(u.cpu);
+  const cpus = hist.map((h) => h.cpu ?? 0);
+  grafico(contaCpuGraf, cpus, Math.max(5, ...cpus) * 1.15);
+}
+
+contaPainel.addEventListener("click", (e) => {
+  // Clique fora do rodapé desfaz o "remover?".
+  if (removendoNoPainel && !(e.target as HTMLElement).closest(".conta-rodape")) {
+    removendoNoPainel = false;
+    renderConta();
+  }
+});
+
+$<HTMLButtonElement>("conta-ajustes").addEventListener("click", () => {
+  const acc = accounts.find((a) => a.id === selecionada);
+  if (acc) openEditor(acc);
+});
+contaInicio.addEventListener("click", () => selecionada && call("inicio_conta", { id: selecionada }));
+contaRecarregar.addEventListener("click", () => selecionada && call("reload_account", { id: selecionada }));
+$<HTMLButtonElement>("conta-otimizar-agora").addEventListener(
+  "click",
+  () => selecionada && call("reload_account", { id: selecionada }),
+);
+contaSom.addEventListener("click", async () => {
+  const acc = accounts.find((a) => a.id === selecionada);
+  if (!acc) return;
+  const muted = !acc.muted;
+  if ((await call("set_muted", { id: acc.id, muted })) !== undefined) {
+    acc.muted = muted;
+    render();
+  }
+});
+contaAuto.addEventListener("change", async () => {
+  const acc = accounts.find((a) => a.id === selecionada);
+  if (!acc) return;
+  const updated = await call<Account>("update_account", {
+    id: acc.id,
+    edit: {
+      name: acc.name,
+      reloadHours: acc.reload_hours,
+      retake: acc.retake,
+      reloadMemMb: contaAuto.checked ? 1024 : 0,
+      pauseAt: acc.pause_at,
+      economia: acc.economia,
+      offlineFechar: acc.offline_fechar,
+    },
+  });
+  if (!updated) contaAuto.checked = !contaAuto.checked;
+  await refresh();
+});
+contaFoco.addEventListener("click", () => {
+  if (selecionada) setFocus(focused === selecionada ? null : selecionada);
+});
+contaDesligar.addEventListener("click", async () => {
+  const acc = accounts.find((a) => a.id === selecionada);
+  if (!acc) return;
+  if (removendoNoPainel) {
+    removendoNoPainel = false;
+    clearTimeout(removendoTimer);
+    await call("remove_account", { id: acc.id });
+    if (focused === acc.id) focused = null;
+    selecionada = null;
+    painel = null;
+    await loadSettings();
+    refresh();
+    return;
+  }
+  const paused = !acc.paused;
+  contaDesligar.disabled = true;
+  if ((await call("set_paused", { id: acc.id, paused })) !== undefined) {
+    acc.paused = paused;
+    if (paused && focused === acc.id) focused = null;
+  }
+  contaDesligar.disabled = false;
+  render();
+});
+contaMais.addEventListener("click", async () => {
+  const acc = accounts.find((a) => a.id === selecionada);
+  if (!acc) return;
+  const abas = listaAbas();
+  const outras = abas.filter((a) => a.id !== abaDe(acc.aba));
+  const itens: NonNullable<MenuOptions["items"]> = [
+    { id: "ajustes", text: "Ajustes da conta…", action: () => openEditor(acc) },
+  ];
+  if (outras.length)
+    itens.push({
+      text: "Mover para a aba",
+      items: outras.map((a) => ({
+        id: `mover-${a.id}`,
+        text: a.nome,
+        action: async () => {
+          await call("mover_para_aba", { conta: acc.id, aba: a.id });
+          await loadSettings();
+          refresh();
+        },
+      })),
+    });
+  itens.push(
+    { id: "copiar", text: "Copiar o endereço", action: () => navigator.clipboard?.writeText(acc.url) },
+    { item: "Separator" },
+    {
+      id: "remover",
+      text: "Remover conta…",
+      action: () => {
+        removendoNoPainel = true;
+        renderConta();
+        clearTimeout(removendoTimer);
+        removendoTimer = window.setTimeout(() => {
+          removendoNoPainel = false;
+          if (painel === "conta") renderConta();
+        }, 4000);
+      },
+    },
+  );
+  const r = contaMais.getBoundingClientRect();
+  abrirMenu(itens, r.left, r.bottom + 4);
+});
+// "aberta há" anda sozinho.
+setInterval(() => painel === "conta" && renderConta(), 30_000);
+
 // ------------------------------------------------------------ arrastar cartões
 
 /** Cartão sendo arrastado para mudar a ordem das contas. */
@@ -728,6 +1144,14 @@ function render() {
   form.hidden = painel !== "add";
   configForm.hidden = painel !== "config";
   grupoForm.hidden = painel !== "grupo";
+  // A conta selecionada saiu da aba aberta (ou foi removida): fecha o painel dela.
+  if (selecionada && !contasDaAba().some((a) => a.id === selecionada)) {
+    selecionada = null;
+    if (painel === "conta") painel = null;
+    painelEl.hidden = painel === null;
+  }
+  contaPainel.hidden = painel !== "conta";
+  if (painel === "conta") renderConta();
   if (editing) editTitle.textContent = `Editar “${editing.name}”`;
 
   const recolhida = settings.lateral_recolhida;
@@ -1126,7 +1550,8 @@ function renderTrilho(contas: Account[]) {
       const st = statuses.get(acc.id);
       const b = document.createElement("button");
       b.type = "button";
-      b.className = "conta" + (focused === acc.id ? " selecionado" : "") + (acc.paused ? " paused" : "");
+      b.className =
+        "conta" + (focused === acc.id || selecionada === acc.id ? " selecionado" : "") + (acc.paused ? " paused" : "");
       const n = document.createElement("span");
       n.textContent = i < 9 ? String(i + 1) : "·";
       const dot = document.createElement("span");
@@ -1135,10 +1560,9 @@ function renderTrilho(contas: Account[]) {
       const estado = acc.paused ? "Pausada" : st ? STATUS_LABEL[st.status] : "Iniciando";
       b.title =
         `${acc.name}: ${estado}` +
-        (acc.paused ? "\n(mostre a barra lateral para acordar)" : `\nClique para expandir` + (i < 9 ? ` (${MOD}+${i + 1})` : ""));
-      b.addEventListener("click", () => {
-        if (!acc.paused) setFocus(focused === acc.id ? null : acc.id);
-      });
+        "\nClique para ver os detalhes" +
+        (acc.paused ? "" : `; dois cliques para expandir` + (i < 9 ? ` (${MOD}+${i + 1})` : ""));
+      b.addEventListener("click", () => cliqueNaConta(acc));
       return b;
     }),
   );
@@ -1149,9 +1573,15 @@ function renderCard(acc: Account, i: number) {
   const editando = painel === "edit" && editing?.id === acc.id;
   const card = document.createElement("div");
   card.className =
-    "cartao" + (focused === acc.id || editando ? " selecionado" : "") + (acc.paused ? " paused" : "");
+    "cartao" +
+    (focused === acc.id || editando || selecionada === acc.id ? " selecionado" : "") +
+    (acc.paused ? " paused" : "");
   card.dataset.id = acc.id;
   card.addEventListener("pointerdown", (e) => startDrag(e, card, acc.id));
+  card.addEventListener("click", (e) => {
+    if (suppressClick || (e.target as HTMLElement).closest("button")) return;
+    cliqueNaConta(acc);
+  });
 
   // Linha 1: número (vira a alça de arrastar), status, nome, recarga, uso.
   const l1 = document.createElement("div");
@@ -1179,7 +1609,7 @@ function renderCard(acc: Account, i: number) {
   const hours = acc.reload_hours ?? 0;
   name.title = acc.paused
     ? `${acc.url}\nPausada: clique em ▶ para acordar`
-    : `${acc.url}\nClique para expandir` +
+    : `${acc.url}\nClique para ver os detalhes; dois cliques para expandir` +
       (i < 9 ? ` (${MOD}+${i + 1})` : "") +
       (hours ? `\nRecarrega a cada ${hours} ${hours === 1 ? "hora" : "horas"}` : "") +
       (acc.retake ? `\nSe for aberta em outro lugar, volta ${retakeLabel(acc.retake)}` : "") +
@@ -1190,9 +1620,6 @@ function renderCard(acc: Account, i: number) {
       (quedas24.get(acc.id)
         ? `\n${quedas24.get(acc.id)} ${quedas24.get(acc.id) === 1 ? "queda" : "quedas"} nas últimas 24 h (veja no ⚙)`
         : "");
-  name.addEventListener("click", () => {
-    if (!suppressClick && !acc.paused) setFocus(focused === acc.id ? null : acc.id);
-  });
 
   l1.append(num, dot, name);
   const live = lives.get(acc.id);
@@ -1355,6 +1782,7 @@ function cpuSpan(cpu: number, texto: string) {
 
 /** Atualiza só o uso (cartões e total), sem refazer os cartões (não fecha dicas abertas). */
 function renderUsage() {
+  renderContaUso();
   // No Linux as lives de um site dividem os processos: o uso vem junto, como "site-twitch".
   const sessaoDe = (a: Account) => (siteDe(a) ? `site-${siteDe(a)!.toLowerCase()}` : a.id);
   const all = [...usage.values()].filter((u) => accounts.some((a) => (a.id === u.id || sessaoDe(a) === u.id) && !a.paused));
@@ -1545,6 +1973,8 @@ for (const b of modoBtns) {
 
 async function refresh() {
   accounts = (await call<Account[]>("list_accounts")) ?? [];
+  primeiraLista ??= accounts;
+  marcarAbertas();
   if (editing) editing = accounts.find((a) => a.id === editing!.id) ?? null;
   render();
 }
@@ -1975,8 +2405,11 @@ editForm.addEventListener("submit", async (e) => {
   if (!editAbaField.hidden && editAba.value !== abaDe(editing.aba)) {
     await call("mover_para_aba", { conta: editing.id, aba: editAba.value });
   }
+  // Veio do painel da conta: volta para ele.
+  const voltar = selecionada === editing.id;
   editing = null;
-  painel = null;
+  painel = voltar ? "conta" : null;
+  if (!voltar) selecionada = null;
   await refresh();
 });
 
@@ -2035,14 +2468,22 @@ listen<StatusEvent>("account-status", ({ payload }) => {
   render();
 });
 
-listen<Usage[]>("account-usage", ({ payload }) => {
+listen<Usage[]>("account-usage", ({ payload }) => receberUso(payload));
+function receberUso(payload: Usage[]) {
   usage.clear();
-  for (const u of payload) usage.set(u.id, u);
+  for (const u of payload) {
+    usage.set(u.id, u);
+    const h = usoHist.get(u.id) ?? [];
+    h.push(u);
+    if (h.length > USO_PONTOS) h.shift();
+    usoHist.set(u.id, h);
+  }
+  for (const id of usoHist.keys()) if (!usage.has(id)) usoHist.delete(id);
   // O limite de memória só aparece onde a medição funciona de verdade.
   const memField = $<HTMLDivElement>("edit-mem-field");
   if (payload.length > 0 && memField.hidden) memField.hidden = false;
   renderUsage();
-});
+}
 
 // Status emitidos antes de a interface carregar (os que chegaram depois já valem).
 call<StatusEvent[]>("list_statuses").then((list) => {
