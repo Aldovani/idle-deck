@@ -805,8 +805,10 @@ function piorStatus(contas: Account[]): "bad" | "warn" | null {
 }
 
 function renderAbas() {
-  // Não refaz enquanto o nome está sendo digitado (status chegam o tempo todo).
+  // Não refaz enquanto o nome está sendo digitado ou a aba está sendo
+  // arrastada (status chegam o tempo todo).
   if (renomeando && abasEl.querySelector("input")) return;
+  if (arrasteAba?.moved) return;
   const abas = listaAbas();
   const ativa = abaAtiva();
   const nova = button(icon("plus", 15), "Nova aba (por exemplo, uma para cada jogo)", criarAba, "nova-aba icone");
@@ -876,9 +878,14 @@ function renderAba(aba: Aba, ativa: boolean, abas: Aba[]) {
     (aba.desativada ? " · grupo desativado" : "") +
     (aba.pause_at ? `\nO grupo dorme das ${aba.pause_at.replace("-", " às ")}` : "") +
     (pior === "bad" ? "\nUma conta precisa de você" : pior === "warn" ? "\nUma conta está com problema" : "") +
-    "\nDois cliques para renomear, botão direito para mais opções";
+    "\nDois cliques para renomear, arraste para mudar a ordem, botão direito para mais opções";
 
+  el.addEventListener("pointerdown", (e) => {
+    if (e.button !== 0 || abas.length < 2 || (e.target as HTMLElement).closest("button")) return;
+    arrasteAba = { el, startX: e.clientX, moved: false, pointerId: e.pointerId };
+  });
   el.addEventListener("click", () => {
+    if (cliqueDepoisDeArrastar) return;
     if (ativa) return;
     settings.aba = aba.id;
     removendoAba = null;
@@ -1044,6 +1051,60 @@ $<HTMLButtonElement>("grupo-ativar").addEventListener("click", () => {
   const aba = listaAbas().find((a) => a.id === abaAtiva())!;
   ativarAba(aba, true);
 });
+
+// ------------------------------------------------------------ arrastar abas
+
+/** Aba sendo arrastada para mudar a ordem. */
+let arrasteAba: { el: HTMLElement; startX: number; moved: boolean; pointerId: number } | null = null;
+/** O clique que vem logo depois de soltar não troca de aba. */
+let cliqueDepoisDeArrastar = false;
+
+window.addEventListener("pointermove", (e) => {
+  const a = arrasteAba;
+  if (!a || e.pointerId !== a.pointerId) return;
+  if (!(e.buttons & 1)) {
+    arrasteAba = null;
+    return;
+  }
+  if (!a.moved) {
+    if (Math.abs(e.clientX - a.startX) < 6) return; // ainda é um clique
+    a.moved = true;
+    a.el.classList.add("arrastando");
+    document.body.classList.add("arrastando-aba");
+  }
+  // Troca de lugar com a aba cujo meio o ponteiro passou (o botão + fica no fim).
+  const outras = [...abasEl.querySelectorAll<HTMLElement>(".aba")].filter((x) => x !== a.el);
+  const antes = outras.find((x) => {
+    const r = x.getBoundingClientRect();
+    return e.clientX < r.left + r.width / 2;
+  });
+  const ref = antes ?? abasEl.querySelector(".nova-aba");
+  if (ref !== a.el.nextElementSibling) abasEl.insertBefore(a.el, ref);
+});
+
+function soltarAba(e: PointerEvent) {
+  const a = arrasteAba;
+  if (!a || e.pointerId !== a.pointerId) return;
+  arrasteAba = null;
+  if (!a.moved) return;
+  a.el.classList.remove("arrastando");
+  document.body.classList.remove("arrastando-aba");
+  cliqueDepoisDeArrastar = true;
+  setTimeout(() => (cliqueDepoisDeArrastar = false), 0);
+  const ids = [...abasEl.querySelectorAll<HTMLElement>(".aba")].map((x) => x.dataset.aba!);
+  if (ids.join() !== listaAbas().map((x) => x.id).join()) {
+    // Mostra já na ordem nova; o Rust avisa (abas-changed) e a lista é relida.
+    const porId = new Map(listaAbas().map((x) => [x.id, x]));
+    settings.aba = abaAtiva();
+    settings.abas = ids.map((id) => porId.get(id)!);
+    call("ordenar_abas", { ids }).then((r) => {
+      if (r === undefined) loadSettings().then(refresh); // falhou: volta para a ordem salva
+    });
+  }
+  render();
+}
+window.addEventListener("pointerup", soltarAba);
+window.addEventListener("pointercancel", soltarAba);
 
 async function criarAba() {
   const nomes = new Set(listaAbas().map((a) => a.nome.toLowerCase()));

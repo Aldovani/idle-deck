@@ -100,6 +100,30 @@ fn remover(abas: &mut Vec<Aba>, contas: &mut [Account], id: &str) -> Result<Stri
     Ok(destino)
 }
 
+/// As abas na ordem de `ids` (precisa ser a mesma lista, só em outra ordem).
+fn ordenar(abas: &[Aba], ids: &[String]) -> Result<Vec<Aba>, String> {
+    if ids.len() != abas.len() {
+        return Err("a lista de abas mudou".into());
+    }
+    ids.iter()
+        .map(|id| abas.iter().find(|a| &a.id == id).cloned().ok_or_else(|| "a lista de abas mudou".to_string()))
+        .collect()
+}
+
+/// Contas sem aba (ou de aba que não existe mais) contam como da primeira: antes
+/// de outra aba virar a primeira, elas ficam presas à de agora. Devolve se mudou.
+fn fixar_na_primeira(contas: &mut [Account], abas: &[Aba]) -> bool {
+    let primeira = abas[0].id.clone();
+    let mut mudou = false;
+    for c in contas.iter_mut() {
+        if da_conta(&c.aba, abas) == primeira && c.aba != primeira {
+            c.aba = primeira.clone();
+            mudou = true;
+        }
+    }
+    mudou
+}
+
 // ---------------------------------------------------------------- comandos
 
 /// Avisa a interface e a janela de que a aba aberta (ou a lista) mudou.
@@ -166,6 +190,30 @@ pub fn renomear_aba(app: AppHandle, id: String, nome: String) -> Result<(), Stri
     settings.abas = abas;
     state.save_settings(&settings)?;
     drop(settings);
+    let _ = app.emit_to("toolbar", "abas-changed", ());
+    Ok(())
+}
+
+/// Muda a ordem das abas (arrastando na barra de cima).
+#[tauri::command]
+pub fn ordenar_abas(app: AppHandle, ids: Vec<String>) -> Result<(), String> {
+    let state = app.state::<AppState>();
+    {
+        let mut settings = state.settings.lock().unwrap();
+        let abas = lista(&settings);
+        let nova = ordenar(&abas, &ids)?;
+        if nova == abas {
+            return Ok(());
+        }
+        let mut accounts = state.accounts.lock().unwrap();
+        if fixar_na_primeira(&mut accounts, &abas) {
+            state.save(&accounts)?;
+        }
+        // A aba aberta também fica a mesma (sem aba gravada = a primeira de antes).
+        settings.aba = da_conta(&settings.aba, &abas).to_string();
+        settings.abas = nova;
+        state.save_settings(&settings)?;
+    }
     let _ = app.emit_to("toolbar", "abas-changed", ());
     Ok(())
 }
@@ -423,6 +471,23 @@ mod tests {
         assert_eq!(ao_mudar_de_aba(&c, &s), None);
         // Aberta numa aba ativa: nada.
         assert_eq!(ao_mudar_de_aba(&conta("d", "x"), &s), None);
+    }
+
+    #[test]
+    fn reordenar_abas() {
+        let abas = vec![aba("a", "A"), aba("b", "B"), aba("c", "C")];
+        let ids = |v: &[&str]| v.iter().map(|s| s.to_string()).collect::<Vec<_>>();
+        let nova = ordenar(&abas, &ids(&["c", "a", "b"])).unwrap();
+        assert_eq!(nova.iter().map(|a| a.id.as_str()).collect::<Vec<_>>(), ["c", "a", "b"]);
+        // Lista diferente (aba criada ou removida no meio): recusa.
+        assert!(ordenar(&abas, &ids(&["c", "a"])).is_err());
+        assert!(ordenar(&abas, &ids(&["c", "a", "x"])).is_err());
+
+        // Conta sem aba era da primeira e continua nela depois de reordenar.
+        let mut contas = vec![conta("1", ""), conta("2", "sumiu"), conta("3", "b")];
+        assert!(fixar_na_primeira(&mut contas, &abas));
+        assert_eq!(contas.iter().map(|c| c.aba.as_str()).collect::<Vec<_>>(), ["a", "a", "b"]);
+        assert!(!fixar_na_primeira(&mut contas, &abas));
     }
 
     #[test]
