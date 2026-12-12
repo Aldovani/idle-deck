@@ -821,6 +821,8 @@ button.otimizar:hover { background: color-mix(in srgb, var(--accent-soft) 70%, v
 .faixa .ok { background: var(--ok); }
 .faixa .pouco { background: var(--warn); }
 .faixa .muito { background: var(--bad); }
+.no-ar .noar-linha { display: flex; justify-content: space-between; align-items: baseline; gap: 8px; margin: 6px 0 4px; font-size: 12px; font-variant-numeric: tabular-nums; }
+.no-ar .noar-linha strong { font-size: 20px; font-weight: 600; color: var(--text-primary); }
 .faixa-legenda { display: flex; justify-content: space-between; color: var(--text-tertiary); font-size: 10px; }
 
 .historico ol {
