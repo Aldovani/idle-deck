@@ -541,8 +541,12 @@ async function loadDisponibilidade(acc: Account) {
         ]
           .filter(Boolean)
           .join(" · ");
-  editDispFaixa.replaceChildren(
-    ...d.horas.map((x) => {
+  editDispFaixa.replaceChildren(...faixaCelulas(d.horas));
+}
+
+/** A faixa das últimas 24 h: um quadradinho por hora (verde, amarelo, vermelho ou fechada). */
+function faixaCelulas(horas: Hora[]) {
+  return horas.map((x) => {
       const cel = document.createElement("span");
       const de = new Date(x.h * 3600_000).toLocaleTimeString("pt-BR", { hour: "2-digit", minute: "2-digit" });
       const fracao = x.ligada ? x.fora / x.ligada : 0;
@@ -551,8 +555,15 @@ async function loadDisponibilidade(acc: Account) {
         ? `${de}: conta fechada`
         : `${de}: aberta ${formatDur(x.ligada * 1000)}` + (x.fora ? `, fora ${formatDur(x.fora * 1000)}` : ", sem quedas");
       return cel;
-    }),
-  );
+  });
+}
+
+/** "99,3%" e quanto tempo ficou fora. */
+function noArTexto(ligada: number, fora: number) {
+  return {
+    pct: formatNoAr(1 - fora / ligada),
+    title: `aberta ${formatDur(ligada * 1000)}` + (fora ? `, fora ${formatDur(fora * 1000)}` : ", sem quedas"),
+  };
 }
 
 function formatDur(ms: number) {
@@ -680,6 +691,11 @@ const contaAuto = $<HTMLInputElement>("conta-auto");
 const contaAutoTexto = $<HTMLSpanElement>("conta-auto-texto");
 const contaHist = $<HTMLOListElement>("conta-hist");
 const contaHistQtd = $<HTMLSpanElement>("conta-hist-qtd");
+const contaNoAr = $<HTMLElement>("conta-noar");
+const contaNoArPct = $<HTMLElement>("conta-noar-pct");
+const contaNoArSub = $<HTMLSpanElement>("conta-noar-sub");
+const contaNoAr7d = $<HTMLSpanElement>("conta-noar-7d");
+const contaNoArFaixa = $<HTMLDivElement>("conta-noar-faixa");
 const contaFoco = $<HTMLButtonElement>("conta-foco");
 const contaDesligar = $<HTMLButtonElement>("conta-desligar");
 const contaMais = $<HTMLButtonElement>("conta-mais");
@@ -697,6 +713,8 @@ const abertaDesde = new Map<string, number>();
 /** Quedas e tempo aberta hoje da conta selecionada. */
 let contaQuedas: Queda[] = [];
 let contaHoje: number | null = null;
+/** No ar da conta do painel (24 h e 7 dias). */
+let contaDisp: Disp | null = null;
 /** "Remover conta" do ⋯ esperando a confirmação no rodapé. */
 let removendoNoPainel = false;
 let removendoTimer: number | undefined;
@@ -744,6 +762,7 @@ function selecionar(id: string) {
   removendoNoPainel = false;
   contaQuedas = [];
   contaHoje = null;
+  contaDisp = null;
   abrirPainel("conta");
   contaPainel.querySelector(".conteudo")!.scrollTop = 0;
   carregarConta();
@@ -755,6 +774,7 @@ async function carregarConta() {
   const [q, d] = await Promise.all([call<Queda[]>("historico", { id }), call<Disp>("disponibilidade", { id })]);
   if (selecionada !== id) return;
   contaQuedas = q ?? [];
+  contaDisp = d ?? null;
   if (d) {
     const meiaNoite = new Date();
     meiaNoite.setHours(0, 0, 0, 0);
@@ -860,6 +880,8 @@ function renderConta() {
     ? `recarrega acima de ${formatMem(acc.reload_mem_mb * 1024 * 1024)}`
     : "desligado";
 
+  renderContaNoAr();
+
   const ultimas = contaQuedas.slice(0, 6);
   contaHistQtd.textContent = contaQuedas.length > ultimas.length ? `${ultimas.length} de ${contaQuedas.length}` : "";
   if (ultimas.length === 0) {
@@ -911,6 +933,32 @@ function renderConta() {
       : "Fechar a página e liberar a memória (o login continua salvo)";
   }
   contaDesligar.classList.toggle("ligar", acc.paused && !removendoNoPainel);
+}
+
+/** Quanto tempo a conta ficou no ar: 24 h (e 7 dias) e a faixa hora a hora. */
+function renderContaNoAr() {
+  const d = contaDisp;
+  contaNoAr.hidden = !d;
+  if (!d) return;
+  contaNoArFaixa.replaceChildren(...faixaCelulas(d.horas));
+  contaNoAr7d.textContent = "";
+  contaNoAr7d.title = "";
+  if (d.ligada_7d === 0) {
+    contaNoArPct.textContent = "";
+    contaNoArSub.textContent = "Ainda sem dados: mede enquanto a conta está aberta.";
+    return;
+  }
+  // Fechada nas últimas 24 h: vale a semana.
+  const dia = d.ligada_24h > 0;
+  const t = dia ? noArTexto(d.ligada_24h, d.fora_24h) : noArTexto(d.ligada_7d, d.fora_7d);
+  contaNoArPct.textContent = t.pct;
+  contaNoArPct.title = t.title;
+  contaNoArSub.textContent = dia ? "nas últimas 24 h" : "em 7 dias";
+  if (dia && d.ligada_7d > d.ligada_24h) {
+    const s = noArTexto(d.ligada_7d, d.fora_7d);
+    contaNoAr7d.textContent = `${s.pct} em 7 dias`;
+    contaNoAr7d.title = s.title;
+  }
 }
 
 /** Desenha a linha do gráfico (valores de 0 a `max`). */
