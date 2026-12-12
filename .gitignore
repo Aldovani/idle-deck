@@ -3,3 +3,7 @@ dist/
 src-tauri/target/
 src-tauri/gen/
 *.log
+
+# Design e kit do logo ficam na branch "design"
+design/
+brand/
