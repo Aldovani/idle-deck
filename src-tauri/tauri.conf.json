@@ -1,6 +1,6 @@
 {
   "$schema": "https://schema.tauri.app/config/2",
-  "productName": "Idle Deck",
+  "productName": "Quati",
   "version": "0.1.0",
   "identifier": "app.idledeck.desktop",
   "build": {
@@ -34,6 +34,13 @@
       "icons/icon.icns"
     ],
     "category": "Game",
+    "linux": {
+      "deb": {
+        "conflicts": ["idle-deck"],
+        "replaces": ["idle-deck"],
+        "provides": ["idle-deck"]
+      }
+    },
     "windows": {
       "webviewInstallMode": {
         "type": "downloadBootstrapper",
@@ -43,6 +50,18 @@
     "macOS": {
       "minimumSystemVersion": "14.0",
       "signingIdentity": "-"
+    },
+    "createUpdaterArtifacts": true
+  },
+  "plugins": {
+    "updater": {
+      "pubkey": "dW50cnVzdGVkIGNvbW1lbnQ6IG1pbmlzaWduIHB1YmxpYyBrZXk6IDgyRTE1MENGMERGMUFEMDAKUldRQXJmRU56MURoZ3BxUW42NEViQStOSWJqeW5OdXh1N3JNU2FRNmJydEZUdTF4alhkRmpFS20K",
+      "endpoints": [
+        "https://github.com/Aldovani/idle-deck/releases/latest/download/latest.json"
+      ],
+      "windows": {
+        "installMode": "passive"
+      }
     }
   }
 }

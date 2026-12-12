@@ -5,7 +5,14 @@
 //! - processo web morreu (crash / falta de memória) -> recarrega
 //! - processo web travado por ~60s -> encerra o processo e recarrega
 
-use std::{cell::Cell, cell::RefCell, rc::Rc, time::Duration};
+use std::{
+    cell::Cell,
+    cell::RefCell,
+    collections::HashSet,
+    rc::Rc,
+    sync::Mutex,
+    time::Duration,
+};
 
 use tauri::{AppHandle, Webview};
 use webkit2gtk::{
@@ -39,6 +46,20 @@ pub fn hard_reload(webview: &Webview) {
     let _ = webview.with_webview(|pw| pw.inner().reload_bypass_cache());
 }
 
+/// Contas cujo processo foi encerrado de propósito para liberar memória.
+static REINICIANDO: Mutex<Option<HashSet<String>>> = Mutex::new(None);
+
+/// Reinicia o processo da página (e recarrega). Diferente de recarregar, devolve
+/// toda a memória: numa recarga simples o processo continua com a da página antiga.
+pub fn restart_page(webview: &Webview, id: &str) {
+    REINICIANDO.lock().unwrap().get_or_insert_with(HashSet::new).insert(id.to_string());
+    let _ = webview.with_webview(|pw| pw.inner().terminate_web_process());
+}
+
+fn reiniciado_de_proposito(id: &str) -> bool {
+    REINICIANDO.lock().unwrap().as_mut().is_some_and(|s| s.remove(id))
+}
+
 /// Para a barra de controle: se o processo dela morrer, só recarrega.
 pub fn reload_on_crash(webview: &Webview) {
     let _ = webview.with_webview(|pw| {
@@ -57,6 +78,9 @@ pub fn attach_watchdog(app: AppHandle, webview: &Webview, id: String, muted: boo
     let _ = webview.with_webview(move |pw| {
         let wv = pw.inner();
         wv.set_is_muted(muted);
+        let _disabled = disable_hidden_page_throttling(&wv);
+        #[cfg(debug_assertions)]
+        eprintln!("[idle-deck] conta {id}: {_disabled} ajustes de segundo plano desligados");
 
         let attempts = Rc::new(Cell::new(0u32));
         let failed = Rc::new(Cell::new(false));
@@ -151,6 +175,11 @@ pub fn attach_watchdog(app: AppHandle, webview: &Webview, id: String, muted: boo
             let (app, id) = (app.clone(), id.clone());
             let schedule = schedule.clone();
             wv.connect_web_process_terminated(move |wv, reason| {
+                if reason == WebProcessTerminationReason::TerminatedByApi && reiniciado_de_proposito(&id) {
+                    emit_status(&app, &id, "loading", Some("memória liberada, recarregando".into()));
+                    schedule(wv, Duration::ZERO, None);
+                    return;
+                }
                 let (status, why) = match reason {
                     WebProcessTerminationReason::ExceededMemoryLimit => {
                         ("crashed", "processo excedeu o limite de memória")
@@ -202,4 +231,68 @@ pub fn attach_watchdog(app: AppHandle, webview: &Webview, id: String, muted: boo
             });
         }
     });
+}
+
+// ------------------------------------------------- desaceleração de páginas ocultas
+//
+// Com a janela escondida (na bandeja), o WebKitGTK reduz os timers da página para
+// ~1 por segundo e suspende animações: um jogo idle roda ~10x mais devagar.
+// Não há API pública para isso, mas desde o WebKitGTK 2.42 os "features" internos
+// podem ser desligados por configuração. O crate webkit2gtk não tem bindings para
+// essa API, então as funções são buscadas em tempo de execução (dlsym): num WebKit
+// mais antigo isto simplesmente não faz nada.
+
+/// Features que desaceleram ou pausam páginas ocultas.
+const HIDDEN_PAGE_FEATURES: &[&str] = &[
+    "HiddenPageDOMTimerThrottling",
+    "HiddenPageDOMTimerThrottlingAutoIncreases",
+    "HiddenPageCSSAnimationSuspension",
+    "PageVisibilityBasedProcessSuppression",
+    "InterruptAudioOnPageVisibilityChange",
+    "RequiresPageVisibilityToPlayAudio",
+];
+
+type GetAllFeatures = unsafe extern "C" fn() -> *mut std::ffi::c_void;
+type ListLen = unsafe extern "C" fn(*mut std::ffi::c_void) -> usize;
+type ListGet = unsafe extern "C" fn(*mut std::ffi::c_void, usize) -> *mut std::ffi::c_void;
+type ListUnref = unsafe extern "C" fn(*mut std::ffi::c_void);
+type GetIdentifier = unsafe extern "C" fn(*mut std::ffi::c_void) -> *const std::ffi::c_char;
+type SetEnabled = unsafe extern "C" fn(*mut webkit2gtk::ffi::WebKitSettings, *mut std::ffi::c_void, i32);
+
+unsafe fn sym<T>(name: &std::ffi::CStr) -> Option<T> {
+    let ptr = unsafe { libc::dlsym(libc::RTLD_DEFAULT, name.as_ptr()) };
+    (!ptr.is_null()).then(|| unsafe { std::mem::transmute_copy::<*mut libc::c_void, T>(&ptr) })
+}
+
+/// Desliga a desaceleração de páginas ocultas nas configurações deste webview.
+/// Devolve quantos features foram desligados.
+fn disable_hidden_page_throttling(wv: &webkit2gtk::WebView) -> usize {
+    use webkit2gtk::glib::translate::ToGlibPtr;
+
+    let Some(settings) = WebViewExt::settings(wv) else { return 0 };
+    unsafe {
+        let (Some(get_all), Some(len), Some(get), Some(unref), Some(ident), Some(set)) = (
+            sym::<GetAllFeatures>(c"webkit_settings_get_all_features"),
+            sym::<ListLen>(c"webkit_feature_list_get_length"),
+            sym::<ListGet>(c"webkit_feature_list_get"),
+            sym::<ListUnref>(c"webkit_feature_list_unref"),
+            sym::<GetIdentifier>(c"webkit_feature_get_identifier"),
+            sym::<SetEnabled>(c"webkit_settings_set_feature_enabled"),
+        ) else {
+            return 0; // WebKitGTK < 2.42
+        };
+        let raw: *mut webkit2gtk::ffi::WebKitSettings = settings.to_glib_none().0;
+        let list = get_all();
+        let mut disabled = 0;
+        for i in 0..len(list) {
+            let feature = get(list, i);
+            let id = std::ffi::CStr::from_ptr(ident(feature)).to_string_lossy();
+            if HIDDEN_PAGE_FEATURES.contains(&id.as_ref()) {
+                set(raw, feature, 0);
+                disabled += 1;
+            }
+        }
+        unref(list);
+        disabled
+    }
 }

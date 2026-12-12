@@ -332,3 +332,138 @@ pub fn attach_watchdog(app: AppHandle, webview: &Webview, id: String, muted: boo
         }
     });
 }
+
+// ------------------------------------------------------------ memória e CPU
+
+/// Processo de página (renderer) de cada conta: o que roda o frame principal
+/// dela. O navegador pergunta a lista de processos com os frames de cada um
+/// (`GetProcessExtendedInfos`) e cada view diz o id do frame principal
+/// (`ICoreWebView2_20::FrameId`). Precisa de um WebView2 Runtime recente; num
+/// antigo as interfaces não existem e a conta só não mostra número.
+pub fn pids_das_contas(app: &AppHandle, ids: &[String]) -> HashMap<String, Vec<u32>> {
+    use std::sync::mpsc;
+    use webview2_com::GetProcessExtendedInfosCompletedHandler;
+
+    let (tx_frame, rx_frame) = mpsc::channel::<(String, u32)>();
+    let (tx_procs, rx_procs) = mpsc::channel::<Vec<(u32, Vec<u32>)>>();
+    let mut pedidos = 0;
+    let mut pediu_processos = false;
+    for id in ids {
+        let Some(wv) = app.get_webview(&webview_label(id)) else { continue };
+        let (tx_frame, id) = (tx_frame.clone(), id.clone());
+        let tx_procs = (!pediu_processos).then(|| tx_procs.clone());
+        pediu_processos = true;
+        let pedido = wv.with_webview(move |pw| unsafe {
+            if let Some(c20) = core(&pw).and_then(|c| c.cast::<ICoreWebView2_20>().ok()) {
+                let mut frame = 0u32;
+                if c20.FrameId(&mut frame).is_ok() {
+                    let _ = tx_frame.send((id, frame));
+                }
+            }
+            // A lista de processos é do navegador inteiro: basta pedir a uma view.
+            let Some(tx_procs) = tx_procs else { return };
+            let Ok(env) = pw.environment().cast::<ICoreWebView2Environment13>() else { return };
+            let _ = env.GetProcessExtendedInfos(&GetProcessExtendedInfosCompletedHandler::create(Box::new(
+                move |_, colecao| {
+                    let _ = tx_procs.send(colecao.map(|c| renderers(&c)).unwrap_or_default());
+                    Ok(())
+                },
+            )));
+        });
+        if pedido.is_ok() {
+            pedidos += 1;
+        }
+    }
+    drop((tx_frame, tx_procs));
+
+    let mut frames: Vec<(String, u32)> = Vec::new();
+    for _ in 0..pedidos {
+        let Ok(f) = rx_frame.recv_timeout(Duration::from_secs(2)) else { break };
+        frames.push(f);
+    }
+    let Ok(procs) = rx_procs.recv_timeout(Duration::from_secs(3)) else { return HashMap::new() };
+    let mut contas: HashMap<String, Vec<u32>> = HashMap::new();
+    for (id, frame) in frames {
+        for (pid, frames_do_processo) in &procs {
+            if frames_do_processo.contains(&frame) {
+                contas.entry(id.clone()).or_default().push(*pid);
+            }
+        }
+    }
+    contas
+}
+
+/// Processos de página e os ids dos frames que rodam em cada um.
+unsafe fn renderers(colecao: &ICoreWebView2ProcessExtendedInfoCollection) -> Vec<(u32, Vec<u32>)> {
+    let mut lista = Vec::new();
+    let mut n = 0u32;
+    if unsafe { colecao.Count(&mut n) }.is_err() {
+        return lista;
+    }
+    for i in 0..n {
+        let Ok(ext) = (unsafe { colecao.GetValueAtIndex(i) }) else { continue };
+        let Ok(info) = (unsafe { ext.ProcessInfo() }) else { continue };
+        let mut kind = COREWEBVIEW2_PROCESS_KIND::default();
+        let mut pid = 0i32;
+        if unsafe { info.Kind(&mut kind) }.is_err()
+            || kind != COREWEBVIEW2_PROCESS_KIND_RENDERER
+            || unsafe { info.ProcessId(&mut pid) }.is_err()
+            || pid <= 0
+        {
+            continue;
+        }
+        let mut frames = Vec::new();
+        if let Ok(it) = unsafe { ext.AssociatedFrameInfos() }.and_then(|c| unsafe { c.GetIterator() }) {
+            loop {
+                let mut tem = BOOL(0);
+                if unsafe { it.HasCurrent(&mut tem) }.is_err() || !tem.as_bool() {
+                    break;
+                }
+                if let Ok(f2) = unsafe { it.GetCurrent() }.and_then(|f| f.cast::<ICoreWebView2FrameInfo2>()) {
+                    let mut id = 0u32;
+                    if unsafe { f2.FrameId(&mut id) }.is_ok() {
+                        frames.push(id);
+                    }
+                }
+                let mut proximo = BOOL(0);
+                if unsafe { it.MoveNext(&mut proximo) }.is_err() || !proximo.as_bool() {
+                    break;
+                }
+            }
+        }
+        lista.push((pid as u32, frames));
+    }
+    lista
+}
+
+/// Memória (privada, perto da coluna "Memória" do Gerenciador de Tarefas) e tempo de CPU.
+pub fn medir(pid: u32) -> Option<(u64, u64)> {
+    use windows::Win32::{
+        Foundation::{CloseHandle, FILETIME},
+        System::{
+            ProcessStatus::{GetProcessMemoryInfo, PROCESS_MEMORY_COUNTERS, PROCESS_MEMORY_COUNTERS_EX},
+            Threading::{GetProcessTimes, OpenProcess, PROCESS_QUERY_LIMITED_INFORMATION},
+        },
+    };
+    unsafe {
+        let h = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, false, pid).ok()?;
+        let mut mem = PROCESS_MEMORY_COUNTERS_EX {
+            cb: std::mem::size_of::<PROCESS_MEMORY_COUNTERS_EX>() as u32,
+            ..Default::default()
+        };
+        let mem_ok = GetProcessMemoryInfo(
+            h,
+            &mut mem as *mut PROCESS_MEMORY_COUNTERS_EX as *mut PROCESS_MEMORY_COUNTERS,
+            mem.cb,
+        )
+        .is_ok();
+        let (mut c, mut e, mut k, mut u) = (FILETIME::default(), FILETIME::default(), FILETIME::default(), FILETIME::default());
+        let cpu_ok = GetProcessTimes(h, &mut c, &mut e, &mut k, &mut u).is_ok();
+        let _ = CloseHandle(h);
+        if !(mem_ok && cpu_ok) {
+            return None;
+        }
+        let ft = |f: FILETIME| ((f.dwHighDateTime as u64) << 32 | f.dwLowDateTime as u64) * 100;
+        Some((mem.PrivateUsage as u64, ft(k) + ft(u)))
+    }
+}
