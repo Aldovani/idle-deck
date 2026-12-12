@@ -1,0 +1,656 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Quati</title>
+<meta name="description" content="Navegador multi-conta para jogos idle. Todas as suas contas numa janela só, rodando mesmo minimizado, com recuperação automática e avisos no celular.">
+<meta name="theme-color" content="#17181C">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Inter:opsz,wght@14..32,400..700&display=swap" rel="stylesheet">
+<style>
+/* Tokens: os mesmos do app (src/style.css) + a cor da marca (brand/). */
+:root {
+  --bg-window: #0b0c0e;
+  --bg-base: #101113;
+  --bg-panel: #141517;
+  --bg-raised: #1a1b1e;
+  --bg-hover: #202226;
+  --border-subtle: #1f2124;
+  --border-default: #2a2c30;
+  --border-strong: #383b40;
+  --text-primary: #ececee;
+  --text-secondary: #a3a6ac;
+  --text-tertiary: #6e7279;
+  --ok: #3fbf7f;
+  --warn: #e3ae4a;
+  --bad: #e5575a;
+  --brand: #e9893b;
+  --brand-hover: #f19a52;
+  --brand-soft: rgba(233, 137, 59, 0.12);
+  --brand-border: rgba(233, 137, 59, 0.32);
+  --cream: #f3ece2;
+  --tile: #17181c;
+  --wrap: 1180px;
+  color-scheme: dark;
+}
+* { box-sizing: border-box; }
+html { scroll-behavior: smooth; }
+body {
+  margin: 0;
+  background: var(--bg-window);
+  color: var(--text-primary);
+  font: 15px/1.6 "Inter", system-ui, -apple-system, "Segoe UI", Ubuntu, sans-serif;
+  font-optical-sizing: auto;
+  -webkit-font-smoothing: antialiased;
+}
+img { display: block; max-width: 100%; height: auto; }
+a { color: inherit; text-decoration: none; }
+svg.i { width: 18px; height: 18px; flex: none; fill: none; stroke: currentColor; stroke-width: 1.75; stroke-linecap: round; stroke-linejoin: round; }
+.wrap { max-width: var(--wrap); margin: 0 auto; padding: 0 24px; }
+.num { font-variant-numeric: tabular-nums; }
+
+/* ------------------------------------------------------------ botões */
+.btn {
+  display: inline-flex; align-items: center; justify-content: center; gap: 8px;
+  height: 44px; padding: 0 20px; border-radius: 9px;
+  font: 600 15px/1 inherit; font-family: inherit; white-space: nowrap;
+  border: 1px solid transparent; transition: background .15s, border-color .15s;
+}
+.btn.sm { height: 36px; padding: 0 14px; font-size: 14px; border-radius: 8px; }
+.btn.primary { background: var(--brand); color: #1a1008; }
+.btn.primary:hover { background: var(--brand-hover); }
+.btn.ghost { background: var(--bg-raised); border-color: var(--border-default); color: var(--text-primary); }
+.btn.ghost:hover { background: var(--bg-hover); border-color: var(--border-strong); }
+.btn.link { color: var(--text-secondary); padding: 0 10px; }
+.btn.link:hover { color: var(--text-primary); }
+
+/* ------------------------------------------------------------ topo */
+.nav {
+  position: sticky; top: 0; z-index: 20;
+  background: rgba(11, 12, 14, 0.82); backdrop-filter: blur(14px);
+  border-bottom: 1px solid var(--border-subtle);
+}
+.nav .wrap { display: flex; align-items: center; height: 64px; gap: 28px; }
+.marca svg { height: 38px; width: auto; display: block; }
+.nav ul { display: flex; gap: 4px; list-style: none; margin: 0 auto; padding: 0; }
+.nav ul a { display: block; padding: 6px 12px; border-radius: 7px; color: var(--text-secondary); font-size: 14px; }
+.nav ul a:hover { color: var(--text-primary); background: var(--bg-raised); }
+.nav .acoes { display: flex; gap: 6px; align-items: center; }
+
+/* ------------------------------------------------------------ hero */
+.hero { position: relative; padding: 84px 0 0; text-align: center; overflow: hidden; }
+.hero::before {
+  content: ""; position: absolute; inset: -200px 0 auto; height: 900px; pointer-events: none;
+  background:
+    radial-gradient(600px 300px at 50% 32%, rgba(233, 137, 59, 0.16), transparent 70%),
+    radial-gradient(900px 500px at 50% 80%, rgba(76, 157, 255, 0.06), transparent 70%);
+}
+.chip {
+  position: relative; display: inline-flex; align-items: center; gap: 8px;
+  padding: 5px 12px 5px 8px; border-radius: 999px;
+  background: var(--bg-raised); border: 1px solid var(--border-default);
+  color: var(--text-secondary); font-size: 13px;
+}
+.chip .bolas { display: inline-flex; gap: 3px; }
+.chip .bolas i { width: 7px; height: 7px; border-radius: 50%; background: var(--ok); }
+.chip .bolas i:nth-child(2) { background: var(--warn); }
+.chip .bolas i:nth-child(3) { background: var(--brand); }
+h1 {
+  position: relative; margin: 22px auto 0; max-width: 880px;
+  font-size: clamp(38px, 5.6vw, 66px); line-height: 1.04; letter-spacing: -0.035em; font-weight: 700;
+}
+h1 em { font-style: normal; color: var(--brand); }
+.hero .lead {
+  position: relative; max-width: 640px; margin: 22px auto 0;
+  color: var(--text-secondary); font-size: 18px; line-height: 1.55;
+}
+.hero .ctas { position: relative; display: flex; gap: 10px; justify-content: center; margin-top: 32px; flex-wrap: wrap; }
+.hero .nota { position: relative; margin-top: 14px; color: var(--text-tertiary); font-size: 13px; }
+
+.tela {
+  position: relative; margin: 64px auto 0; max-width: 1180px;
+  border-radius: 14px; padding: 6px;
+  background: linear-gradient(180deg, #2a2c30, #16171a 60%);
+  box-shadow: 0 40px 120px -20px rgba(0, 0, 0, 0.8), 0 0 0 1px rgba(255, 255, 255, 0.04);
+}
+.tela img { border-radius: 9px; width: 100%; }
+.hero .tela { margin-bottom: -2px; }
+.hero .tela::after {
+  content: ""; position: absolute; left: -2px; right: -2px; bottom: -2px; height: 32%;
+  background: linear-gradient(180deg, transparent, var(--bg-window) 92%); border-radius: 0 0 14px 14px; pointer-events: none;
+}
+.nota-tela {
+  position: absolute; z-index: 2; display: flex; align-items: center; gap: 8px;
+  padding: 7px 12px 7px 10px; border-radius: 9px;
+  background: rgba(20, 21, 23, 0.92); border: 1px solid var(--border-strong);
+  box-shadow: 0 12px 32px rgba(0, 0, 0, 0.5);
+  font-size: 13px; font-weight: 500; color: var(--text-primary); white-space: nowrap; text-align: left;
+  backdrop-filter: blur(8px);
+}
+.nota-tela .p { width: 8px; height: 8px; border-radius: 50%; background: var(--ok); box-shadow: 0 0 0 4px rgba(63, 191, 127, 0.16); }
+.nota-tela.warn .p { background: var(--warn); box-shadow: 0 0 0 4px rgba(227, 174, 74, 0.16); }
+.nota-tela.mute .p { background: var(--text-tertiary); box-shadow: 0 0 0 4px rgba(110, 114, 121, 0.18); }
+.nota-tela small { display: block; color: var(--text-tertiary); font-weight: 400; font-size: 12px; }
+
+/* ------------------------------------------------------------ pilares */
+.pilares { position: relative; display: grid; grid-template-columns: repeat(4, 1fr); gap: 1px; margin-top: 56px; background: var(--border-subtle); border: 1px solid var(--border-subtle); border-radius: 14px; overflow: hidden; }
+.pilar { background: var(--bg-window); padding: 26px 24px; }
+.pilar .ic { width: 34px; height: 34px; border-radius: 9px; display: grid; place-items: center; background: var(--brand-soft); color: var(--brand); margin-bottom: 16px; }
+.pilar h3 { margin: 0 0 6px; font-size: 15px; font-weight: 600; }
+.pilar p { margin: 0; color: var(--text-secondary); font-size: 14px; line-height: 1.5; }
+
+/* ------------------------------------------------------------ seções */
+section.bloco { padding: 120px 0 0; }
+.eyebrow { display: inline-flex; align-items: center; gap: 8px; color: var(--brand); font-size: 13px; font-weight: 600; letter-spacing: 0.06em; text-transform: uppercase; }
+h2 { margin: 12px 0 0; font-size: clamp(30px, 3.6vw, 44px); line-height: 1.1; letter-spacing: -0.03em; font-weight: 700; }
+.sub { margin: 16px 0 0; color: var(--text-secondary); font-size: 17px; max-width: 600px; }
+.centro { text-align: center; }
+.centro .sub { margin-left: auto; margin-right: auto; }
+
+/* arrumações */
+.modos { display: flex; gap: 6px; justify-content: center; margin-top: 36px; flex-wrap: wrap; }
+.modo {
+  display: inline-flex; align-items: center; gap: 8px; height: 40px; padding: 0 16px 0 12px; border-radius: 9px;
+  background: transparent; border: 1px solid var(--border-default); color: var(--text-secondary);
+  font: 500 14px/1 inherit; font-family: inherit; cursor: pointer;
+}
+.modo:hover { color: var(--text-primary); background: var(--bg-raised); }
+.modo[aria-pressed="true"] { color: var(--text-primary); background: var(--bg-raised); border-color: var(--brand-border); box-shadow: inset 0 0 0 1px var(--brand-border); }
+.modo[aria-pressed="true"] svg { color: var(--brand); }
+.modo-desc { margin: 14px 0 0; text-align: center; color: var(--text-tertiary); font-size: 14px; min-height: 22px; }
+.modos-tela { margin-top: 28px; }
+.modos-tela img { transition: opacity .2s; }
+.trio { display: grid; grid-template-columns: repeat(3, 1fr); gap: 16px; margin-top: 28px; }
+.mini { display: flex; gap: 14px; padding: 20px; border-radius: 12px; background: var(--bg-panel); border: 1px solid var(--border-subtle); }
+.mini .ic { color: var(--brand); margin-top: 2px; }
+.mini h3 { margin: 0 0 4px; font-size: 15px; font-weight: 600; }
+.mini p { margin: 0; color: var(--text-secondary); font-size: 14px; line-height: 1.5; }
+kbd {
+  display: inline-block; padding: 0 6px; min-width: 20px; text-align: center; border-radius: 5px;
+  background: var(--bg-raised); border: 1px solid var(--border-default); border-bottom-width: 2px;
+  font: 500 12px/18px "Inter", sans-serif; color: var(--text-primary); white-space: nowrap;
+}
+
+/* split */
+.split { display: grid; grid-template-columns: 1fr 1fr; gap: 72px; align-items: center; }
+.split.inv .texto { order: 2; }
+.lista { list-style: none; margin: 28px 0 0; padding: 0; display: grid; gap: 14px; }
+.lista li { display: flex; gap: 12px; color: var(--text-secondary); font-size: 15px; line-height: 1.5; }
+.lista li b { color: var(--text-primary); font-weight: 600; }
+.lista .ck { width: 22px; height: 22px; border-radius: 50%; display: grid; place-items: center; flex: none; background: rgba(63, 191, 127, 0.12); color: var(--ok); margin-top: 1px; }
+.lista .ck svg { width: 13px; height: 13px; stroke-width: 2.5; }
+
+.palco {
+  position: relative; border-radius: 16px; padding: 36px;
+  background:
+    radial-gradient(420px 260px at 70% 20%, rgba(233, 137, 59, 0.10), transparent 70%),
+    var(--bg-panel);
+  border: 1px solid var(--border-subtle);
+  min-height: 480px; display: grid; place-items: center; overflow: hidden;
+}
+.recorte { border-radius: 10px; border: 1px solid var(--border-default); box-shadow: 0 24px 60px rgba(0, 0, 0, 0.55); }
+
+/* recuperação: cartões + aviso no jogo */
+.palco.recup { min-height: 510px; }
+.recup .a { position: absolute; top: 36px; right: 36px; width: 354px; }
+.recup .b { position: absolute; left: 36px; bottom: 36px; width: 277px; }
+
+/* painel da conta */
+.palco.painel { padding: 28px 0 0; place-items: end center; min-height: 560px; }
+.palco.painel .recorte { width: 300px; border-bottom: 0; border-radius: 10px 10px 0 0; }
+.selo {
+  position: absolute; display: flex; align-items: center; gap: 8px; padding: 8px 12px; border-radius: 9px;
+  background: var(--bg-raised); border: 1px solid var(--border-strong); box-shadow: 0 12px 30px rgba(0, 0, 0, 0.45);
+  font-size: 13px; color: var(--text-secondary);
+}
+.selo b { color: var(--text-primary); font-weight: 600; }
+.selo svg { color: var(--brand); }
+
+/* regras */
+.regras-grupos { display: grid; grid-template-columns: repeat(3, 1fr); gap: 16px; margin-top: 24px; }
+
+/* lives */
+.palco.lives { place-items: center; }
+.palco.lives .recorte { width: 330px; }
+.cartao-live {
+  position: absolute; right: 28px; bottom: 30px; width: 250px; padding: 12px 14px; border-radius: 10px;
+  background: var(--bg-raised); border: 1px solid var(--border-default); box-shadow: 0 20px 50px rgba(0, 0, 0, 0.55);
+  font-size: 13px;
+}
+.cartao-live .l1 { display: flex; align-items: center; gap: 8px; font-weight: 600; }
+.cartao-live .n { display: grid; place-items: center; width: 18px; height: 18px; border-radius: 4px; border: 1px solid var(--border-default); color: var(--text-tertiary); font-size: 11px; font-weight: 500; }
+.cartao-live .dot { width: 7px; height: 7px; border-radius: 50%; background: var(--ok); }
+.cartao-live .aovivo { margin-left: auto; padding: 1px 7px; border-radius: 5px; background: rgba(229, 87, 90, 0.14); color: #ff7c7e; font-size: 11px; font-weight: 600; letter-spacing: 0.04em; }
+.cartao-live .l2 { margin-top: 6px; display: flex; justify-content: space-between; color: var(--text-tertiary); }
+.cartao-live .l2 b { color: var(--brand); font-weight: 600; }
+
+/* avisos: celular */
+.palco.avisos { min-height: 600px; }
+.palco.avisos .recorte { position: absolute; left: 32px; top: 40px; width: 260px; }
+.celular {
+  position: absolute; z-index: 1; right: 32px; top: 40px; width: 270px; height: 524px; border-radius: 40px; padding: 12px;
+  background: #050506; border: 1px solid var(--border-strong); box-shadow: 0 40px 80px rgba(0, 0, 0, 0.7);
+}
+.celular .tela-cel {
+  height: 100%; border-radius: 30px; overflow: hidden; padding: 46px 10px 10px;
+  background: radial-gradient(260px 300px at 30% 10%, rgba(233, 137, 59, 0.22), transparent 70%), linear-gradient(180deg, #1b1c22, #101114);
+  position: relative;
+}
+.celular .tela-cel::before { content: ""; position: absolute; top: 12px; left: 50%; width: 84px; height: 22px; margin-left: -42px; border-radius: 20px; background: #050506; }
+.celular .hora { text-align: center; font-size: 40px; font-weight: 600; letter-spacing: -0.02em; color: var(--cream); line-height: 1; margin-bottom: 18px; }
+.notif {
+  display: flex; gap: 9px; padding: 10px; margin-bottom: 7px; border-radius: 14px;
+  background: rgba(40, 41, 46, 0.86); backdrop-filter: blur(10px); font-size: 11.5px; line-height: 1.35;
+}
+.notif .app { width: 26px; height: 26px; border-radius: 7px; flex: none; }
+.notif b { display: block; font-size: 12px; color: var(--text-primary); }
+.notif span { color: var(--text-secondary); }
+.notif .q { white-space: pre-line; }
+
+/* grade de recursos */
+.grade { display: grid; grid-template-columns: repeat(4, 1fr); gap: 14px; margin-top: 48px; }
+.rec { padding: 22px; border-radius: 12px; background: var(--bg-panel); border: 1px solid var(--border-subtle); transition: border-color .15s, background .15s; }
+.rec:hover { border-color: var(--border-default); background: #16171a; }
+.rec .ic { width: 34px; height: 34px; border-radius: 9px; display: grid; place-items: center; background: var(--bg-raised); border: 1px solid var(--border-default); color: var(--text-secondary); margin-bottom: 16px; }
+.rec h3 { margin: 0 0 6px; font-size: 15px; font-weight: 600; }
+.rec p { margin: 0; color: var(--text-secondary); font-size: 14px; line-height: 1.5; }
+
+/* passos */
+.passos { display: grid; grid-template-columns: repeat(3, 1fr); gap: 16px; margin-top: 48px; counter-reset: p; }
+.passo { position: relative; padding: 26px; border-radius: 14px; background: var(--bg-panel); border: 1px solid var(--border-subtle); }
+.passo::before {
+  counter-increment: p; content: counter(p);
+  display: grid; place-items: center; width: 30px; height: 30px; border-radius: 50%;
+  background: var(--brand); color: #1a1008; font-weight: 700; font-size: 14px; margin-bottom: 18px;
+}
+.passo h3 { margin: 0 0 6px; font-size: 17px; font-weight: 600; }
+.passo p { margin: 0; color: var(--text-secondary); font-size: 14px; }
+
+/* baixar */
+.sistemas { display: grid; grid-template-columns: repeat(3, 1fr); gap: 16px; margin-top: 48px; }
+.so { display: flex; flex-direction: column; padding: 26px; border-radius: 14px; background: var(--bg-panel); border: 1px solid var(--border-subtle); }
+.so .topo { display: flex; align-items: center; gap: 12px; }
+.so .topo .ic { width: 40px; height: 40px; border-radius: 10px; display: grid; place-items: center; background: var(--bg-raised); border: 1px solid var(--border-default); }
+.so h3 { margin: 0; font-size: 18px; font-weight: 600; }
+.so .motor { color: var(--text-tertiary); font-size: 13px; }
+.so .arqs { display: flex; gap: 8px; margin-top: 22px; }
+.so .arqs .btn { flex: 1; }
+.so p { margin: 16px 0 0; color: var(--text-tertiary); font-size: 13px; line-height: 1.5; }
+
+/* perguntas */
+.faq { display: grid; grid-template-columns: 1fr 1fr; gap: 0 56px; margin-top: 48px; }
+.faq details { border-top: 1px solid var(--border-subtle); padding: 18px 0; }
+.faq summary { cursor: pointer; list-style: none; display: flex; justify-content: space-between; gap: 16px; font-weight: 600; font-size: 15px; }
+.faq summary::-webkit-details-marker { display: none; }
+.faq summary svg { color: var(--text-tertiary); transition: transform .2s; }
+.faq details[open] summary svg { transform: rotate(45deg); }
+.faq p { margin: 10px 0 0; color: var(--text-secondary); font-size: 14px; }
+
+/* chamada final */
+.final {
+  margin-top: 120px; padding: 72px 24px; text-align: center; border-radius: 20px;
+  background:
+    radial-gradient(500px 260px at 50% 0%, rgba(233, 137, 59, 0.18), transparent 70%),
+    var(--bg-panel);
+  border: 1px solid var(--border-subtle);
+}
+.final .simbolo { width: 72px; height: 72px; margin: 0 auto 24px; }
+.final .sub { margin-left: auto; margin-right: auto; }
+.final h2 { max-width: 640px; margin-left: auto; margin-right: auto; }
+.final .ctas { display: flex; gap: 10px; justify-content: center; margin-top: 30px; flex-wrap: wrap; }
+
+footer { margin-top: 80px; border-top: 1px solid var(--border-subtle); }
+footer .wrap { display: flex; align-items: center; gap: 20px; height: 84px; color: var(--text-tertiary); font-size: 13px; }
+footer .marca svg { height: 24px; }
+footer nav { margin-left: auto; display: flex; gap: 20px; }
+footer nav a:hover { color: var(--text-primary); }
+
+/* ------------------------------------------------------------ celular */
+@media (max-width: 980px) {
+  .nav ul { display: none; }
+  .nav .acoes { margin-left: auto; }
+  .pilares { grid-template-columns: 1fr 1fr; }
+  .split { grid-template-columns: 1fr; gap: 40px; }
+  .split.inv .texto { order: 0; }
+  .grade { grid-template-columns: 1fr 1fr; }
+  .trio, .regras-grupos, .passos, .sistemas { grid-template-columns: 1fr; }
+  .faq { grid-template-columns: 1fr; }
+  .nota-tela { display: none; }
+}
+@media (max-width: 560px) {
+  .wrap { padding: 0 16px; }
+  .nav .btn.link { display: none; }
+  .hero { padding-top: 56px; }
+  .pilares, .grade { grid-template-columns: 1fr; }
+  section.bloco { padding-top: 88px; }
+  .palco { padding: 20px; min-height: 0; }
+  .palco.avisos .recorte { display: none; }
+  .celular { position: relative; right: 0; top: 0; margin: 0 auto; }
+  .recup .a, .recup .b { position: relative; top: 0; left: 0; right: 0; bottom: 0; width: 100%; }
+  .recup .b { width: 80%; margin-top: -30px; }
+  .cartao-live { position: relative; right: 0; bottom: 0; margin-top: -30px; justify-self: end; }
+  .selo { display: none; }
+  footer .wrap { flex-wrap: wrap; height: auto; padding: 24px 16px; }
+  footer nav { margin-left: 0; }
+}
+</style>
+</head>
+<body>
+<svg width="0" height="0" style="position:absolute" aria-hidden="true"><symbol id="i-activity" viewBox="0 0 24 24"><path d="M22 12h-2.48a2 2 0 0 0-1.93 1.46l-2.35 8.36a.25.25 0 0 1-.48 0L9.24 2.18a.25.25 0 0 0-.48 0l-2.35 8.36A2 2 0 0 1 4.49 12H2"/></symbol><symbol id="i-app-window" viewBox="0 0 24 24"><rect x="2" y="4" width="20" height="16" rx="2"/><path d="M14 4v4"/><path d="M18 4v4"/><path d="M2 8h20"/></symbol><symbol id="i-archive" viewBox="0 0 24 24"><rect width="20" height="5" x="2" y="3" rx="1"/><path d="M4 8v11a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8"/><path d="M10 12h4"/></symbol><symbol id="i-arrow-down" viewBox="0 0 24 24"><path d="M12 5v14"/><path d="m19 12-7 7-7-7"/></symbol><symbol id="i-bell" viewBox="0 0 24 24"><path d="M10.268 21a2 2 0 0 0 3.464 0"/><path d="M3.262 15.326A1 1 0 0 0 4 17h16a1 1 0 0 0 .74-1.673C19.41 13.956 18 12.499 18 8A6 6 0 0 0 6 8c0 4.499-1.411 5.956-2.738 7.326"/></symbol><symbol id="i-check" viewBox="0 0 24 24"><path d="M20 6 9 17l-5-5"/></symbol><symbol id="i-clock" viewBox="0 0 24 24"><circle cx="12" cy="12" r="10"/><path d="M12 6v6l4 2"/></symbol><symbol id="i-code" viewBox="0 0 24 24"><path d="m16 18 6-6-6-6"/><path d="m8 6-6 6 6 6"/></symbol><symbol id="i-cpu" viewBox="0 0 24 24"><path d="M12 20v2"/><path d="M12 2v2"/><path d="M17 20v2"/><path d="M17 2v2"/><path d="M2 12h2"/><path d="M2 17h2"/><path d="M2 7h2"/><path d="M20 12h2"/><path d="M20 17h2"/><path d="M20 7h2"/><path d="M7 20v2"/><path d="M7 2v2"/><rect x="4" y="4" width="16" height="16" rx="2"/><rect x="8" y="8" width="8" height="8" rx="1"/></symbol><symbol id="i-download" viewBox="0 0 24 24"><path d="M12 15V3"/><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><path d="m7 10 5 5 5-5"/></symbol><symbol id="i-external-link" viewBox="0 0 24 24"><path d="M15 3h6v6"/><path d="M10 14 21 3"/><path d="M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6"/></symbol><symbol id="i-folders" viewBox="0 0 24 24"><path d="M20 5a2 2 0 0 1 2 2v7a2 2 0 0 1-2 2H9a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h2.5a1.5 1.5 0 0 1 1.2.6l.6.8a1.5 1.5 0 0 0 1.2.6z"/><path d="M3 8.268a2 2 0 0 0-1 1.738V19a2 2 0 0 0 2 2h11a2 2 0 0 0 1.732-1"/></symbol><symbol id="i-keyboard" viewBox="0 0 24 24"><path d="M10 8h.01"/><path d="M12 12h.01"/><path d="M14 8h.01"/><path d="M16 12h.01"/><path d="M18 8h.01"/><path d="M6 8h.01"/><path d="M7 16h10"/><path d="M8 12h.01"/><rect width="20" height="16" x="2" y="4" rx="2"/></symbol><symbol id="i-laptop" viewBox="0 0 24 24"><path d="M18 5a2 2 0 0 1 2 2v8.526a2 2 0 0 0 .212.897l1.068 2.127a1 1 0 0 1-.9 1.45H3.62a1 1 0 0 1-.9-1.45l1.068-2.127A2 2 0 0 0 4 15.526V7a2 2 0 0 1 2-2z"/><path d="M20.054 15.987H3.946"/></symbol><symbol id="i-layout-grid" viewBox="0 0 24 24"><rect width="7" height="7" x="3" y="3" rx="1"/><rect width="7" height="7" x="14" y="3" rx="1"/><rect width="7" height="7" x="14" y="14" rx="1"/><rect width="7" height="7" x="3" y="14" rx="1"/></symbol><symbol id="i-layout-template" viewBox="0 0 24 24"><rect width="18" height="7" x="3" y="3" rx="1"/><rect width="9" height="7" x="3" y="14" rx="1"/><rect width="5" height="7" x="16" y="14" rx="1"/></symbol><symbol id="i-log-out" viewBox="0 0 24 24"><path d="m16 17 5-5-5-5"/><path d="M21 12H9"/><path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4"/></symbol><symbol id="i-memory-stick" viewBox="0 0 24 24"><path d="M12 12v-2"/><path d="M12 18v-2"/><path d="M16 12v-2"/><path d="M16 18v-2"/><path d="M2 11h1.5"/><path d="M20 18v-2"/><path d="M20.5 11H22"/><path d="M4 18v-2"/><path d="M8 12v-2"/><path d="M8 18v-2"/><rect x="2" y="6" width="20" height="10" rx="2"/></symbol><symbol id="i-monitor" viewBox="0 0 24 24"><rect width="20" height="14" x="2" y="3" rx="2"/><line x1="8" x2="16" y1="21" y2="21"/><line x1="12" x2="12" y1="17" y2="21"/></symbol><symbol id="i-moon" viewBox="0 0 24 24"><path d="M20.985 12.486a9 9 0 1 1-9.473-9.472c.405-.022.617.46.402.803a6 6 0 0 0 8.268 8.268c.344-.215.825-.004.803.401"/></symbol><symbol id="i-panel-left-close" viewBox="0 0 24 24"><rect width="18" height="18" x="3" y="3" rx="2"/><path d="M9 3v18"/><path d="m16 15-3-3 3-3"/></symbol><symbol id="i-panel-right" viewBox="0 0 24 24"><rect width="18" height="18" x="3" y="3" rx="2"/><path d="M15 3v18"/></symbol><symbol id="i-plus" viewBox="0 0 24 24"><path d="M5 12h14"/><path d="M12 5v14"/></symbol><symbol id="i-power" viewBox="0 0 24 24"><path d="M12 2v10"/><path d="M18.4 6.6a9 9 0 1 1-12.77.04"/></symbol><symbol id="i-refresh-cw" viewBox="0 0 24 24"><path d="M3 12a9 9 0 0 1 9-9 9.75 9.75 0 0 1 6.74 2.74L21 8"/><path d="M21 3v5h-5"/><path d="M21 12a9 9 0 0 1-9 9 9.75 9.75 0 0 1-6.74-2.74L3 16"/><path d="M8 16H3v5"/></symbol><symbol id="i-rotate-cw" viewBox="0 0 24 24"><path d="M21 12a9 9 0 1 1-9-9c2.52 0 4.93 1 6.74 2.74L21 8"/><path d="M21 3v5h-5"/></symbol><symbol id="i-sparkles" viewBox="0 0 24 24"><path d="M11.017 2.814a1 1 0 0 1 1.966 0l1.051 5.558a2 2 0 0 0 1.594 1.594l5.558 1.051a1 1 0 0 1 0 1.966l-5.558 1.051a2 2 0 0 0-1.594 1.594l-1.051 5.558a1 1 0 0 1-1.966 0l-1.051-5.558a2 2 0 0 0-1.594-1.594l-5.558-1.051a1 1 0 0 1 0-1.966l5.558-1.051a2 2 0 0 0 1.594-1.594z"/><path d="M20 2v4"/><path d="M22 4h-4"/><circle cx="4" cy="20" r="2"/></symbol><symbol id="i-terminal" viewBox="0 0 24 24"><path d="M12 19h8"/><path d="m4 17 6-6-6-6"/></symbol><symbol id="i-upload" viewBox="0 0 24 24"><path d="M12 3v12"/><path d="m17 8-5-5-5 5"/><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/></symbol><symbol id="i-users" viewBox="0 0 24 24"><path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/><path d="M16 3.128a4 4 0 0 1 0 7.744"/><path d="M22 21v-2a4 4 0 0 0-3-3.87"/><circle cx="9" cy="7" r="4"/></symbol><symbol id="i-volume-2" viewBox="0 0 24 24"><path d="M11 4.702a.705.705 0 0 0-1.203-.498L6.413 7.587A1.4 1.4 0 0 1 5.416 8H3a1 1 0 0 0-1 1v6a1 1 0 0 0 1 1h2.416a1.4 1.4 0 0 1 .997.413l3.383 3.384A.705.705 0 0 0 11 19.298z"/><path d="M16 9a5 5 0 0 1 0 6"/><path d="M19.364 18.364a9 9 0 0 0 0-12.728"/></symbol><symbol id="i-zoom-in" viewBox="0 0 24 24"><circle cx="11" cy="11" r="8"/><line x1="21" x2="16.65" y1="21" y2="16.65"/><line x1="11" x2="11" y1="8" y2="14"/><line x1="8" x2="14" y1="11" y2="11"/></symbol><symbol id="lockup" viewBox="0 0 640 256"><g transform="translate(1.2 -20.1)"><path fill="#E9893B" fill-rule="evenodd" d="M69.9 100.0L197.5 99.8A16 16 0 0 1 205.5 129.7L94.9 193.3A50 50 0 1 1 69.9 100.0ZM111.9 119.5a10 10 0 1 0 20 0a10 10 0 1 0 -20 0ZM101.0 118.9Q118.8 92.4 160.9 102.9Q124.1 104.5 101.0 118.9ZM110.6 139.1Q136.0 148.9 161.7 121.3Q134.8 136.8 110.6 139.1Z"/><path fill="#E9893B" d="M207.7 109.6a13 13 0 1 0 26 0a13 13 0 1 0 -26 0ZM34.8 105.2a17 17 0 1 0 34 0a17 17 0 1 0 -34 0Z"/><path fill="#E9893B" d="M120.5 119.7a4.5 4.5 0 1 0 9.0 0a4.5 4.5 0 1 0 -9.0 0Z"/></g><g transform="translate(262 18) scale(0.62)"><g fill="none" stroke="#F3ECE2" stroke-width="24"><circle cx="56" cy="128" r="44" fill="none"/><path d="M100 84V236" stroke-linecap="round"/><path d="M152 84V128A44 44 0 0 0 240 128" fill="none"/><path d="M240 84V172" stroke-linecap="round"/><circle cx="336" cy="128" r="44" fill="none"/><path d="M380 84V172" stroke-linecap="round"/><path d="M450 52V172" stroke-linecap="round"/><path d="M426 84H478" stroke-linecap="round"/><path d="M526 84V172" stroke-linecap="round"/><circle cx="526" cy="46" r="14" fill="#F3ECE2" stroke="none"/></g></g></symbol><symbol id="app-mini" viewBox="0 0 256 256"><rect width="256" height="256" rx="56" fill="#17181C"/><g transform="translate(128 128) scale(.84) translate(-128 -128)"><g transform="translate(1.2 -20.1)"><path fill="#E9893B" fill-rule="evenodd" d="M69.9 100.0L197.5 99.8A16 16 0 0 1 205.5 129.7L94.9 193.3A50 50 0 1 1 69.9 100.0ZM104.5 118.6a13 13 0 1 0 26 0a13 13 0 1 0 -26 0Z"/><path fill="#E9893B" d="M205.7 109.6a15 15 0 1 0 30 0a15 15 0 1 0 -30 0ZM31.8 105.2a20 20 0 1 0 40 0a20 20 0 1 0 -40 0Z"/></g></g></symbol></svg>
+
+<header class="nav">
+  <div class="wrap">
+    <a class="marca" href="#" aria-label="Quati">
+      <svg viewBox="0 0 640 256" role="img"><title>Quati</title><g transform="translate(1.2 -20.1)"><path fill="#E9893B" fill-rule="evenodd" d="M69.9 100.0L197.5 99.8A16 16 0 0 1 205.5 129.7L94.9 193.3A50 50 0 1 1 69.9 100.0ZM111.9 119.5a10 10 0 1 0 20 0a10 10 0 1 0 -20 0ZM101.0 118.9Q118.8 92.4 160.9 102.9Q124.1 104.5 101.0 118.9ZM110.6 139.1Q136.0 148.9 161.7 121.3Q134.8 136.8 110.6 139.1Z"/><path fill="#E9893B" d="M207.7 109.6a13 13 0 1 0 26 0a13 13 0 1 0 -26 0ZM34.8 105.2a17 17 0 1 0 34 0a17 17 0 1 0 -34 0Z"/><path fill="#E9893B" d="M120.5 119.7a4.5 4.5 0 1 0 9.0 0a4.5 4.5 0 1 0 -9.0 0Z"/></g><g transform="translate(262 18) scale(0.62)"><g fill="none" stroke="#F3ECE2" stroke-width="24"><circle cx="56" cy="128" r="44"/><path d="M100 84V236" stroke-linecap="round"/><path d="M152 84V128A44 44 0 0 0 240 128"/><path d="M240 84V172" stroke-linecap="round"/><circle cx="336" cy="128" r="44"/><path d="M380 84V172" stroke-linecap="round"/><path d="M450 52V172" stroke-linecap="round"/><path d="M426 84H478" stroke-linecap="round"/><path d="M526 84V172" stroke-linecap="round"/><circle cx="526" cy="46" r="14" fill="#F3ECE2" stroke="none"/></g></g></svg>
+    </a>
+    <ul>
+      <li><a href="#recursos">Recursos</a></li>
+      <li><a href="#como">Como funciona</a></li>
+      <li><a href="#baixar">Baixar</a></li>
+      <li><a href="#perguntas">Perguntas</a></li>
+    </ul>
+    <div class="acoes">
+      <a class="btn sm link" href="https://github.com/Aldovani/idle-deck"><svg class="i"><use href="#i-code"/></svg>GitHub</a>
+      <a class="btn sm primary" href="#baixar"><svg class="i"><use href="#i-download"/></svg>Baixar</a>
+    </div>
+  </div>
+</header>
+
+<main>
+  <!-- ======================================================= hero -->
+  <section class="hero">
+    <div class="wrap">
+      <span class="chip"><span class="bolas"><i></i><i></i><i></i></span>Grátis para Linux, Windows e macOS</span>
+      <h1>Todas as suas contas de jogos idle <em>numa janela só</em></h1>
+      <p class="lead">Cada conta com a própria sessão, lado a lado, rodando mesmo com a janela minimizada. Se o jogo cair ou travar, o Quati recarrega sozinho e avisa no seu celular.</p>
+      <div class="ctas">
+        <a class="btn primary" href="#baixar"><svg class="i"><use href="#i-download"/></svg>Baixar o Quati</a>
+        <a class="btn ghost" href="#recursos">Ver o que ele faz<svg class="i"><use href="#i-arrow-down"/></svg></a>
+      </div>
+      <p class="nota">Instaladores nos releases do GitHub · atualiza sozinho</p>
+
+      <div class="tela">
+        <img src="img/app-dashboard.png" width="1400" height="900" alt="O Quati com cinco contas: a lista de contas à esquerda, os jogos lado a lado e a barra de baixo com o total de memória e CPU">
+        <div class="nota-tela mute" style="left: 1.5%; top: 71%;"><span class="p"></span><span>Pausa programada<small>dorme das 23:00 às 07:00</small></span></div>
+        <div class="nota-tela" style="left: 38%; top: 4.5%;"><span class="p"></span><span>Uma aba por jogo</span></div>
+        <div class="nota-tela warn" style="right: 3%; top: 63%;"><span class="p"></span><span>Sem conexão<small>tenta de novo sozinho</small></span></div>
+      </div>
+    </div>
+  </section>
+
+  <div class="wrap">
+    <div class="pilares">
+      <div class="pilar"><div class="ic"><svg class="i"><use href="#i-users"/></svg></div><h3>Uma sessão por conta</h3><p>Login e cookies separados: várias contas do mesmo jogo, lado a lado.</p></div>
+      <div class="pilar"><div class="ic"><svg class="i"><use href="#i-moon"/></svg></div><h3>Roda minimizado</h3><p>O jogo não pausa com a janela minimizada ou fechada na bandeja.</p></div>
+      <div class="pilar"><div class="ic"><svg class="i"><use href="#i-rotate-cw"/></svg></div><h3>Volta sozinho</h3><p>Sem rede, página caiu ou travou: o Quati recupera a conta.</p></div>
+      <div class="pilar"><div class="ic"><svg class="i"><use href="#i-bell"/></svg></div><h3>Avisa quando precisa</h3><p>No computador e no celular, pelo ntfy, Discord, Telegram ou Slack.</p></div>
+    </div>
+  </div>
+
+  <!-- ======================================================= arrumação -->
+  <section class="bloco" id="recursos">
+    <div class="wrap">
+      <div class="centro">
+        <span class="eyebrow">Arrumação</span>
+        <h2>Do jeito que você joga</h2>
+        <p class="sub">Quatro arrumações na barra de baixo, abas para separar os jogos e cartões que você arrasta para mudar a ordem.</p>
+      </div>
+      <div class="modos" role="group" aria-label="Arrumação">
+        <button class="modo" aria-pressed="true" data-img="img/app-dashboard.png" data-desc="A primeira conta grande em cima, as outras lado a lado embaixo."><svg class="i"><use href="#i-layout-template"/></svg>Dashboard</button>
+        <button class="modo" aria-pressed="false" data-img="img/app-grade.png" data-desc="Todas as contas do mesmo tamanho."><svg class="i"><use href="#i-layout-grid"/></svg>Grade</button>
+        <button class="modo" aria-pressed="false" data-img="img/app-destaque.png" data-desc="A primeira grande à esquerda, as outras empilhadas à direita."><svg class="i"><use href="#i-panel-right"/></svg>Destaque</button>
+        <button class="modo" aria-pressed="false" data-img="img/app-foco.png" data-desc="Uma conta ocupa a janela. As outras continuam rodando."><svg class="i"><use href="#i-app-window"/></svg>Foco</button>
+      </div>
+      <p class="modo-desc" id="modo-desc">A primeira conta grande em cima, as outras lado a lado embaixo.</p>
+      <div class="tela modos-tela"><img id="modo-img" src="img/app-dashboard.png" width="1400" height="900" alt="Contas na arrumação escolhida"></div>
+      <div class="trio">
+        <div class="mini"><svg class="i ic"><use href="#i-folders"/></svg><div><h3>Abas e grupos</h3><p>Uma aba por jogo. Desative um grupo e as contas dele param de gastar memória.</p></div></div>
+        <div class="mini"><svg class="i ic"><use href="#i-keyboard"/></svg><div><h3>Atalhos</h3><p><kbd>Ctrl+1…9</kbd> expande uma conta e <kbd>Ctrl+0</kbd> volta para a grade.</p></div></div>
+        <div class="mini"><svg class="i ic"><use href="#i-panel-left-close"/></svg><div><h3>Barra recolhível</h3><p>A lateral vira um trilho fino com o número e o status de cada conta.</p></div></div>
+      </div>
+    </div>
+  </section>
+
+  <!-- ======================================================= recuperação -->
+  <section class="bloco">
+    <div class="wrap split inv">
+      <div class="palco recup">
+        <img class="recorte a" src="img/sem-conexao.png" width="354" height="263" alt="Aviso de sem conexão em cima do jogo, com nova tentativa em 20 segundos">
+        <img class="recorte b" src="img/cartoes.png" width="277" height="185" alt="Cartões de duas contas: uma sem conexão, tentando de novo, e outra pausada até as 07:00">
+      </div>
+      <div class="texto">
+        <span class="eyebrow">Recuperação</span>
+        <h2>Caiu? Volta sozinho.</h2>
+        <p class="sub">Cada conta tem um vigia próprio. Em cima do jogo aparece o que vai acontecer, então você não precisa ficar olhando.</p>
+        <ul class="lista">
+          <li><span class="ck"><svg class="i"><use href="#i-check"/></svg></span><span><b>Sem rede ou DNS:</b> nova tentativa em 5 s, 10 s, 20 s… até 2 min</span></li>
+          <li><span class="ck"><svg class="i"><use href="#i-check"/></svg></span><span><b>Página caiu</b> ou ficou sem memória: recarrega em 2 s</span></li>
+          <li><span class="ck"><svg class="i"><use href="#i-check"/></svg></span><span><b>Travou</b> por cerca de 60 s: reinicia o processo da página</span></li>
+          <li><span class="ck"><svg class="i"><use href="#i-check"/></svg></span><span><b>Aberta em outro lugar:</b> volta sozinha depois de 1 a 12 h, ou num horário</span></li>
+        </ul>
+      </div>
+    </div>
+  </section>
+
+  <!-- ======================================================= painel da conta -->
+  <section class="bloco">
+    <div class="wrap split">
+      <div class="texto">
+        <span class="eyebrow">Painel da conta</span>
+        <h2>Tudo sobre cada conta, num clique</h2>
+        <p class="sub">Um clique no cartão abre o painel: há quanto tempo a conta está aberta, quanto gasta e quanto ficou no ar.</p>
+        <ul class="lista">
+          <li><span class="ck"><svg class="i"><use href="#i-check"/></svg></span><span><b>Memória e CPU</b> do último minuto, com gráfico</span></li>
+          <li><span class="ck"><svg class="i"><use href="#i-check"/></svg></span><span><b>Otimizar agora</b> devolve a memória acumulada, ou deixe otimizar sozinho acima de 1 GB</span></li>
+          <li><span class="ck"><svg class="i"><use href="#i-check"/></svg></span><span><b>No ar</b> nas últimas 24 h e em 7 dias, hora a hora, com o histórico de quedas</span></li>
+          <li><span class="ck"><svg class="i"><use href="#i-check"/></svg></span><span><b>Janela própria:</b> solte a conta da grade sem recarregar o jogo</span></li>
+        </ul>
+      </div>
+      <div class="palco painel">
+        <img class="recorte" src="img/painel-conta.png" width="344" height="816" alt="Painel da conta com uso de memória e CPU, otimizar e a faixa de horas no ar">
+      </div>
+    </div>
+  </section>
+
+  <!-- ======================================================= regras -->
+  <section class="bloco">
+    <div class="wrap">
+      <div class="centro">
+        <span class="eyebrow">Regras</span>
+        <h2>Mude várias contas de uma vez</h2>
+        <p class="sub">Marque só o que quer mudar e veja o antes e depois de cada conta. As contas continuam rodando enquanto você ajusta.</p>
+      </div>
+      <div class="tela" style="max-width: 1000px;"><img src="img/regras.png" width="1100" height="816" alt="Tela de regras das contas: quando recarregar, consumo e quando parar, com a prévia por conta"></div>
+      <div class="regras-grupos">
+        <div class="mini"><svg class="i ic"><use href="#i-rotate-cw"/></svg><div><h3>Quando recarregar</h3><p>A cada 1 a 24 h, ou quando a página passar de 500 MB a 4 GB.</p></div></div>
+        <div class="mini"><svg class="i ic"><use href="#i-cpu"/></svg><div><h3>Consumo</h3><p>Fora de vista, a conta roda a 10 ou 1 quadro por segundo e gasta bem menos CPU.</p></div></div>
+        <div class="mini"><svg class="i ic"><use href="#i-moon"/></svg><div><h3>Quando parar</h3><p>Dorme das 23:00 às 07:00 e acorda sozinha. Também vale para um grupo inteiro.</p></div></div>
+      </div>
+    </div>
+  </section>
+
+  <!-- ======================================================= lives -->
+  <section class="bloco">
+    <div class="wrap split inv">
+      <div class="palco lives">
+        <img class="recorte" src="img/lives-add.png" width="344" height="386" alt="Adicionar conta com as opções Jogo, Twitch e Kick">
+      </div>
+      <div class="texto">
+        <span class="eyebrow">Lives</span>
+        <h2>Pontos da Twitch e da Kick, sem esforço</h2>
+        <p class="sub">Adicione uma live só com o nome do canal e deixe rodando junto com os jogos.</p>
+        <ul class="lista">
+          <li><span class="ck"><svg class="i"><use href="#i-check"/></svg></span><span><b>Um login por site:</b> entrou numa live, vale para todas</span></li>
+          <li><span class="ck"><svg class="i"><use href="#i-check"/></svg></span><span><b>Começa em 160p,</b> que gasta bem menos CPU</span></li>
+          <li><span class="ck"><svg class="i"><use href="#i-check"/></svg></span><span><b>Canal offline:</b> a página fecha e abre sozinha quando a live começar</span></li>
+          <li><span class="ck"><svg class="i"><use href="#i-check"/></svg></span><span><b>Pontos do dia</b> no cartão e no resumo diário</span></li>
+        </ul>
+      </div>
+    </div>
+  </section>
+
+  <!-- ======================================================= avisos -->
+  <section class="bloco">
+    <div class="wrap split">
+      <div class="texto">
+        <span class="eyebrow">Avisos</span>
+        <h2>Fica de olho por você, até no celular</h2>
+        <p class="sub">Quando algo sai do normal, o aviso chega no computador e no celular, mesmo com as notificações do computador desligadas.</p>
+        <ul class="lista">
+          <li><span class="ck"><svg class="i"><use href="#i-check"/></svg></span><span><b>Fora do ar</b> há mais de 2 min, voltou ou caiu 3 vezes em 10 min</span></li>
+          <li><span class="ck"><svg class="i"><use href="#i-check"/></svg></span><span><b>Precisa de você:</b> aberta em outro lugar ou deslogada</span></li>
+          <li><span class="ck"><svg class="i"><use href="#i-check"/></svg></span><span><b>ntfy, Discord, Telegram ou Slack,</b> com botão para testar</span></li>
+          <li><span class="ck"><svg class="i"><use href="#i-check"/></svg></span><span><b>Resumo diário</b> de como cada conta passou as últimas 24 h</span></li>
+        </ul>
+      </div>
+      <div class="palco avisos">
+        <img class="recorte" src="img/avisos.png" width="344" height="816" alt="Painel de avisos com notificação do sistema, link do celular e resumo diário">
+        <div class="celular" aria-label="Avisos chegando no celular">
+          <div class="tela-cel">
+            <div class="hora num">08:00</div>
+            <div class="notif"><svg class="app" viewBox="0 0 256 256"><rect width="256" height="256" rx="56" fill="#17181C"/><g transform="translate(128 128) scale(.84) translate(-128 -128)"><g transform="translate(1.2 -20.1)"><path fill="#E9893B" fill-rule="evenodd" d="M69.9 100.0L197.5 99.8A16 16 0 0 1 205.5 129.7L94.9 193.3A50 50 0 1 1 69.9 100.0ZM104.5 118.6a13 13 0 1 0 26 0a13 13 0 1 0 -26 0Z"/><path fill="#E9893B" d="M205.7 109.6a15 15 0 1 0 30 0a15 15 0 1 0 -30 0ZM31.8 105.2a20 20 0 1 0 40 0a20 20 0 1 0 -40 0Z"/></g></g></svg><div><b>Quati: resumo das últimas 24 h</b><span class="q">🟢 Principal: 100% no ar, sem quedas
+🟡 Forja: 99,3% no ar, 3 quedas
+⏸ Rota: pausada</span></div></div>
+            <div class="notif"><svg class="app"><use href="#app-mini"/></svg><div><b>Forja voltou</b><span>A conta está rodando de novo depois de 3 min fora do ar.</span></div></div>
+            <div class="notif"><svg class="app"><use href="#app-mini"/></svg><div><b>Forja está fora do ar</b><span>Há 2 min: sem conexão. O Quati continua tentando sozinho.</span></div></div>
+            <div class="notif"><svg class="app"><use href="#app-mini"/></svg><div><b>🔴 meu_canal está ao vivo</b><span>A live na Twitch começou. A página abriu sozinha para ganhar os pontos.</span></div></div>
+          </div>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- ======================================================= tudo o mais -->
+  <section class="bloco">
+    <div class="wrap">
+      <div class="centro">
+        <span class="eyebrow">E mais</span>
+        <h2>Feito para deixar rodando o dia todo</h2>
+        <p class="sub">Tudo o que dá trabalho quando o jogo fica aberto por horas.</p>
+      </div>
+      <div class="grade">
+        <div class="rec"><div class="ic"><svg class="i"><use href="#i-clock"/></svg></div><h3>Recarga programada</h3><p>A cada 1 a 24 h, para o jogo não ficar lento.</p></div>
+        <div class="rec"><div class="ic"><svg class="i"><use href="#i-memory-stick"/></svg></div><h3>Recarga por memória</h3><p>Recarrega quando a página passa do limite, de 500 MB a 4 GB.</p></div>
+        <div class="rec"><div class="ic"><svg class="i"><use href="#i-zoom-in"/></svg></div><h3>Zoom por conta</h3><p>De 25% a 200%, para caber jogos de tamanho fixo na grade.</p></div>
+        <div class="rec"><div class="ic"><svg class="i"><use href="#i-volume-2"/></svg></div><h3>Som por conta</h3><p>Silencie uma conta ou todas de uma vez pela barra de baixo.</p></div>
+        <div class="rec"><div class="ic"><svg class="i"><use href="#i-app-window"/></svg></div><h3>Bandeja do sistema</h3><p>Feche a janela e as contas continuam. O menu mostra o status de cada uma.</p></div>
+        <div class="rec"><div class="ic"><svg class="i"><use href="#i-power"/></svg></div><h3>Abrir com o sistema</h3><p>Começa direto na bandeja, com as contas rodando.</p></div>
+        <div class="rec"><div class="ic"><svg class="i"><use href="#i-upload"/></svg></div><h3>Exportar e importar</h3><p>Leve a lista de contas e as abas para outro PC.</p></div>
+        <div class="rec"><div class="ic"><svg class="i"><use href="#i-archive"/></svg></div><h3>Backup da lista</h3><p>Cópias automáticas. Se o arquivo corromper, o Quati restaura sozinho.</p></div>
+        <div class="rec"><div class="ic"><svg class="i"><use href="#i-refresh-cw"/></svg></div><h3>Atualização automática</h3><p>Procura versão nova a cada 6 h e instala quando você clicar.</p></div>
+        <div class="rec"><div class="ic"><svg class="i"><use href="#i-log-out"/></svg></div><h3>Sair da conta</h3><p>Apaga o login só daquela conta, para entrar com outro usuário.</p></div>
+        <div class="rec"><div class="ic"><svg class="i"><use href="#i-external-link"/></svg></div><h3>Links no navegador</h3><p>Wiki, Discord e YouTube abrem no navegador. O login fica no app.</p></div>
+        <div class="rec"><div class="ic"><svg class="i"><use href="#i-keyboard"/></svg></div><h3>Atalhos de teclado</h3><p><kbd>F5</kbd> recarrega a conta, <kbd>Ctrl+Shift+R</kbd> todas e <kbd>F11</kbd> põe em tela cheia.</p></div>
+      </div>
+    </div>
+  </section>
+
+  <!-- ======================================================= como funciona -->
+  <section class="bloco" id="como">
+    <div class="wrap">
+      <div class="centro">
+        <span class="eyebrow">Como funciona</span>
+        <h2>Em três passos</h2>
+      </div>
+      <div class="passos">
+        <div class="passo"><h3>Instale</h3><p>Baixe o instalador para Linux, Windows ou macOS nos releases do GitHub.</p></div>
+        <div class="passo"><h3>Adicione as contas</h3><p>Cole a URL do jogo e faça login. Para outra conta do mesmo jogo, repita a URL.</p></div>
+        <div class="passo"><h3>Deixe rodando</h3><p>Minimize ou feche na bandeja. O Quati cuida das contas e avisa quando precisar.</p></div>
+      </div>
+    </div>
+  </section>
+
+  <!-- ======================================================= baixar -->
+  <section class="bloco" id="baixar">
+    <div class="wrap">
+      <div class="centro">
+        <span class="eyebrow">Baixar</span>
+        <h2>Baixe para o seu sistema</h2>
+        <p class="sub">Depois de instalado, o Quati avisa quando sai versão nova.</p>
+      </div>
+      <div class="sistemas">
+        <div class="so">
+          <div class="topo"><div class="ic"><svg class="i"><use href="#i-terminal"/></svg></div><div><h3>Linux</h3><span class="motor">WebKitGTK</span></div></div>
+          <div class="arqs"><a class="btn sm primary" href="https://github.com/Aldovani/idle-deck/releases/latest"><svg class="i"><use href="#i-download"/></svg>.deb</a><a class="btn sm ghost" href="https://github.com/Aldovani/idle-deck/releases/latest">AppImage</a></div>
+          <p>Ubuntu, Debian e outros. Instalar o .deb pede a senha de administrador.</p>
+        </div>
+        <div class="so">
+          <div class="topo"><div class="ic"><svg class="i"><use href="#i-monitor"/></svg></div><div><h3>Windows</h3><span class="motor">WebView2</span></div></div>
+          <div class="arqs"><a class="btn sm primary" href="https://github.com/Aldovani/idle-deck/releases/latest"><svg class="i"><use href="#i-download"/></svg>.exe</a><a class="btn sm ghost" href="https://github.com/Aldovani/idle-deck/releases/latest">.msi</a></div>
+          <p>O instalador baixa o WebView2 sozinho, se o PC ainda não tiver.</p>
+        </div>
+        <div class="so">
+          <div class="topo"><div class="ic"><svg class="i"><use href="#i-laptop"/></svg></div><div><h3>macOS</h3><span class="motor">Universal · macOS 14 ou mais novo</span></div></div>
+          <div class="arqs"><a class="btn sm primary" href="https://github.com/Aldovani/idle-deck/releases/latest"><svg class="i"><use href="#i-download"/></svg>.dmg</a></div>
+          <p>Na primeira vez, abra com botão direito › Abrir.</p>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- ======================================================= perguntas -->
+  <section class="bloco" id="perguntas">
+    <div class="wrap">
+      <div class="centro">
+        <span class="eyebrow">Perguntas</span>
+        <h2>Perguntas frequentes</h2>
+      </div>
+      <div class="faq">
+        <div>
+          <details open><summary>Dá para usar várias contas do mesmo jogo?<svg class="i"><use href="#i-plus"/></svg></summary><p>Sim. Adicione a mesma URL mais de uma vez: cada conta tem cookies, localStorage e IndexedDB próprios.</p></details>
+          <details><summary>Funciona com qualquer jogo?<svg class="i"><use href="#i-plus"/></svg></summary><p>Com jogos que rodam no navegador. A recuperação da página vale para todos; perceber que o jogo desconectou por dentro, por enquanto, só no pokeidle.io.</p></details>
+          <details><summary>Quanta memória cada conta usa?<svg class="i"><use href="#i-plus"/></svg></summary><p>Cada conta é um navegador. O cartão mostra quanto ela gasta, e dá para segurar o consumo com a recarga por memória e o fora de vista.</p></details>
+        </div>
+        <div>
+          <details open><summary>O login com Google ou Discord funciona?<svg class="i"><use href="#i-plus"/></svg></summary><p>Sim. As páginas de login abrem dentro do app, para o login cair na conta certa.</p></details>
+          <details><summary>E se eu fechar a janela?<svg class="i"><use href="#i-plus"/></svg></summary><p>O Quati continua na bandeja com as contas rodando. Para fechar de vez, use Sair no menu da bandeja.</p></details>
+          <details><summary>Quanto custa?<svg class="i"><use href="#i-plus"/></svg></summary><p>Nada. Os instaladores ficam nos releases do GitHub.</p></details>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <div class="wrap">
+    <div class="final">
+      <svg class="simbolo" viewBox="0 0 256 256" aria-hidden="true"><use href="#app-mini"/></svg>
+      <h2>Deixe o jogo rodando. O Quati cuida do resto.</h2>
+      <p class="sub">Sessões separadas, recuperação automática e avisos no celular, de graça.</p>
+      <div class="ctas">
+        <a class="btn primary" href="#baixar"><svg class="i"><use href="#i-download"/></svg>Baixar o Quati</a>
+        <a class="btn ghost" href="https://github.com/Aldovani/idle-deck"><svg class="i"><use href="#i-code"/></svg>Ver no GitHub</a>
+      </div>
+    </div>
+  </div>
+</main>
+
+<footer>
+  <div class="wrap">
+    <a class="marca" href="#" aria-label="Quati"><svg viewBox="0 0 640 256" aria-hidden="true"><use href="#lockup"/></svg></a>
+    <span>Navegador multi-conta para jogos idle</span>
+    <nav>
+      <a href="https://github.com/Aldovani/idle-deck">GitHub</a>
+      <a href="https://github.com/Aldovani/idle-deck/releases">Versões</a>
+      <a href="https://github.com/Aldovani/idle-deck/issues">Problemas e sugestões</a>
+    </nav>
+  </div>
+</footer>
+
+<script>
+  // Arrumação: troca a captura conforme o botão.
+  const img = document.getElementById("modo-img");
+  const desc = document.getElementById("modo-desc");
+  const modos = document.querySelectorAll(".modo");
+  modos.forEach((b) => {
+    new Image().src = b.dataset.img;
+    b.addEventListener("click", () => {
+      modos.forEach((o) => o.setAttribute("aria-pressed", String(o === b)));
+      img.style.opacity = "0";
+      setTimeout(() => { img.src = b.dataset.img; img.style.opacity = "1"; }, 120);
+      desc.textContent = b.dataset.desc;
+    });
+  });
+</script>
+</body>
+</html>

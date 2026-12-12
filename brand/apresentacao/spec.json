@@ -1,0 +1,51 @@
+{
+  "brand": "Quati",
+  "tagline": "Todas as suas contas de jogos idle numa janela só",
+  "brief": "Navegador multi-conta para jogos idle (Linux, Windows e macOS). O nome antigo, Idle Deck, já existia. O quati vive em bando, como as várias contas rodando juntas, e o focinho comprido e a máscara o diferenciam de rato ou guaxinim.",
+  "adjectives": [
+    "esperto",
+    "incansável",
+    "brincalhão",
+    "enxuto"
+  ],
+  "criteria": "Reconhecível como quati, legível em 16 px na bandeja, funciona em uma cor e combina com a interface escura do app.",
+  "industry": "software",
+  "mockups": [
+    "app-icon",
+    "readme",
+    "website",
+    "favicon-tab",
+    "sticker",
+    "social"
+  ],
+  "nav": [
+    "Recursos",
+    "Baixar",
+    "GitHub"
+  ],
+  "brand_color": "#E9893B",
+  "greyscale": false,
+  "designer": "Quati",
+  "round": 2,
+  "concepts": [
+    {
+      "name": "Cabeça de perfil",
+      "symbol": "../quati-simbolo-cor.svg",
+      "lockup": "../quati-horizontal-cor.svg",
+      "symbol_on_tile": "../quati-simbolo-cor.svg",
+      "lockup_on_dark": "../quati-horizontal-escuro.svg",
+      "idea": "A cabeça do quati de perfil: focinho comprido, máscara branca no olho e o nariz separado.",
+      "rationale": [
+        "O focinho longo e a máscara são o que faz o quati ser quati",
+        "Feito de círculos e tangentes, com uma versão simplificada para 16 px",
+        "Laranja de quati sobre o fundo escuro do app"
+      ]
+    }
+  ],
+  "recommendation": "Cabeça de perfil em laranja #E9893B sobre o grafite #17181C.",
+  "next_steps": [
+    "Trocar o nome visível do app para Quati",
+    "Testar o ícone na bandeja de cada sistema"
+  ],
+  "tile_color": "#17181C"
+}
