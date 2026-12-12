@@ -133,6 +133,12 @@ pub struct Account {
     /// Fechada porque o grupo (aba) foi desativado: ativar o grupo abre de novo.
     #[serde(default)]
     pub grupo_pausada: bool,
+    /// Numa janela própria (ver `soltas.rs`): ao abrir o app ou acordar, volta para ela.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub solta: bool,
+    /// Onde ficava a janela própria da última vez.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub janela: Option<soltas::Geometria>,
 }
 
 /// Opções de economia (quadros por segundo fora de vista; 0 = desligada).
@@ -792,6 +798,8 @@ async fn add_account(app: AppHandle, name: String, url: String) -> Result<Accoun
         offline_fechar: lives::canal(url.as_str()).is_some(),
         offline_pausada: false,
         grupo_pausada: fechada,
+        solta: false,
+        janela: None,
     };
 
     if !fechada {
@@ -1246,6 +1254,9 @@ pub(crate) fn pausar(app: &AppHandle, id: &str, paused: bool, auto: bool) -> Res
         }
         let window = app.get_window("main").ok_or("janela principal não encontrada")?;
         spawn_account(&app, &window, &acc)?;
+        if acc.solta {
+            soltas::restaurar(&app, vec![id.clone()]);
+        }
     }
     relayout(&app);
     Ok(())
@@ -1517,6 +1528,7 @@ pub fn run() {
                 }
             }
             relayout(&handle);
+            soltas::restaurar(&handle, soltas::pendentes(&handle));
 
             tray::setup(&handle)?;
             if tray::started_hidden() {

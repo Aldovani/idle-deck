@@ -34,6 +34,7 @@ pub fn hide_after_startup(app: &AppHandle) {
         if let Some(window) = app.get_window("main") {
             let _ = window.hide();
         }
+        crate::soltas::mostrar_todas(&app, false);
     });
 }
 
@@ -43,6 +44,7 @@ pub fn show_main(app: &AppHandle) {
         let _ = window.unminimize();
         let _ = window.set_focus();
     }
+    crate::soltas::mostrar_todas(app, true);
 }
 
 /// Item do menu de uma conta: `conta:<id>`.

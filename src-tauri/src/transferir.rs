@@ -166,6 +166,8 @@ fn importar(
             offline_fechar: live && c.offline_fechar.unwrap_or(true),
             offline_pausada: false,
             grupo_pausada: fechada,
+            solta: false,
+            janela: None,
         });
     }
     Ok((novas, puladas))
@@ -299,6 +301,8 @@ mod tests {
             offline_fechar: false,
             offline_pausada: false,
             grupo_pausada: false,
+            solta: false,
+            janela: None,
         }
     }
 

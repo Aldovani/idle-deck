@@ -440,6 +440,8 @@ mod tests {
             offline_fechar: false,
             offline_pausada: false,
             grupo_pausada: false,
+            solta: false,
+            janela: None,
         }
     }
 
